@@ -71,7 +71,14 @@ export function CharacterCreationWizard({
   campaignId: number | null;
   onDone: (characterId: number | null) => void;
 }) {
-  const [step, setStep] = useState<"system" | "basics" | "equipment" | "abilities" | "spellbook" | "warlock" | "review">("system");
+  type WizardStep = "system" | "basics" | "equipment" | "abilities" | "spellbook" | "warlock" | "review";
+  const [step, setStep] = useState<WizardStep>("system");
+  // Empty class/race/background used to look selected as "Other (homebrew)", because an
+  // unmatched value and an explicit homebrew choice were the same string. These flags
+  // keep "not chosen yet" distinct from "I am typing a homebrew name".
+  const [classMode, setClassMode] = useState<"pick" | "other">("pick");
+  const [raceMode, setRaceMode] = useState<"pick" | "other">("pick");
+  const [backgroundMode, setBackgroundMode] = useState<"pick" | "other">("pick");
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const { session } = useDiceRoll();
@@ -420,6 +427,37 @@ export function CharacterCreationWizard({
   // in that case would be unsatisfiable -- deadlocking the wizard with no way to proceed.
   const classSkillRequiredCount = classProfs ? Math.min(classProfs.skillChoiceCount, classSkillOptions.length) : 0;
   const classChoicesComplete = !classProfs || classSkillSel.length === classSkillRequiredCount;
+
+  const classKnown =
+    DND5E_CLASSES.some((c) => c.name.toLowerCase() === charClass.trim().toLowerCase()) ||
+    customClasses.some((c) => c.name.toLowerCase() === charClass.trim().toLowerCase());
+  const raceKnown =
+    SRD_RACES.some((r) => r.name.toLowerCase() === raceOrAncestry.trim().toLowerCase()) ||
+    customRaces.some((r) => r.name.toLowerCase() === raceOrAncestry.trim().toLowerCase());
+  const backgroundKnown =
+    SRD_BACKGROUNDS.some((b) => b.name.toLowerCase() === background.trim().toLowerCase()) ||
+    customBackgrounds.some((b) => b.name.toLowerCase() === background.trim().toLowerCase());
+
+  function pickerValue(value: string, known: boolean, mode: "pick" | "other"): string {
+    if (mode === "other" || (value.trim() !== "" && !known)) return "__other__";
+    return known ? value : "";
+  }
+
+  function chooseListed(value: string, setMode: (mode: "pick" | "other") => void, setValue: (value: string) => void) {
+    if (value === "__other__") {
+      setMode("other");
+      setValue("");
+    } else {
+      setMode("pick");
+      setValue(value);
+    }
+  }
+
+  // A blank class/race/background used to count as "done" whenever the SRD lookup returned
+  // nothing, so Next was enabled before the player had chosen anything.
+  const identityComplete =
+    !isStructured ||
+    (charClass.trim() !== "" && raceOrAncestry.trim() !== "" && (system !== "dnd5e" || background.trim() !== ""));
 
   // Starting equipment (#156-161) -- SRD data for an SRD class, or the custom class's own
   // authored equivalent (#158, same shape). null for a class name that resolves to neither
@@ -1034,11 +1072,42 @@ export function CharacterCreationWizard({
     }
   }
 
+  const wizardSteps: { id: WizardStep; label: string }[] = [
+    { id: "system", label: "Start" },
+    ...(isStructured ? [{ id: "basics" as const, label: "Basics" }] : []),
+    ...(hasEquipmentStep ? [{ id: "equipment" as const, label: "Gear" }] : []),
+    ...(isStructured ? [{ id: "abilities" as const, label: "Scores" }] : []),
+    ...(isWizardClass ? [{ id: "spellbook" as const, label: "Spellbook" }] : []),
+    ...(isWarlockClass ? [{ id: "warlock" as const, label: "Pact" }] : []),
+    { id: "review", label: "Review" },
+  ];
+  const wizardIndex = Math.max(0, wizardSteps.findIndex((s) => s.id === step));
+
   return (
-    <div style={{ maxWidth: 700, margin: "0 auto", padding: "0 1rem 2rem" }}>
-      <button onClick={() => onDone(null)}>&larr; Cancel</button>
-      <h1>New character</h1>
-      {error && <p style={{ color: "var(--danger)" }}>{error}</p>}
+    <div className="page wizard" style={{ maxWidth: 760 }}>
+      <button type="button" className="btn" onClick={() => onDone(null)}>&larr; Cancel</button>
+      <header className="page-intro">
+        <p className="eyebrow">Character creation</p>
+        <h1>New character</h1>
+      </header>
+      <ol className="wizard-steps" aria-label="Creation progress">
+        {wizardSteps.map((s, i) => (
+          <li key={s.id} className={i === wizardIndex ? "is-current" : i < wizardIndex ? "is-done" : undefined}>
+            {i < wizardIndex ? (
+              <button type="button" onClick={() => setStep(s.id)}>
+                <span className="wizard-steps__n">{i + 1}</span>
+                {s.label}
+              </button>
+            ) : (
+              <span>
+                <span className="wizard-steps__n">{i + 1}</span>
+                {s.label}
+              </span>
+            )}
+          </li>
+        ))}
+      </ol>
+      {error && <p className="form-error">{error}</p>}
 
       {step === "system" && (
         <div style={cardRaised}>
@@ -1079,14 +1148,10 @@ export function CharacterCreationWizard({
               {system === "dnd5e" ? (
                 <>
                   <select
-                    value={
-                      DND5E_CLASSES.some((c) => c.name.toLowerCase() === charClass.trim().toLowerCase()) ||
-                      customClasses.some((c) => c.name.toLowerCase() === charClass.trim().toLowerCase())
-                        ? charClass
-                        : "__other__"
-                    }
-                    onChange={(e) => setCharClass(e.target.value === "__other__" ? "" : e.target.value)}
+                    value={pickerValue(charClass, classKnown, classMode)}
+                    onChange={(e) => chooseListed(e.target.value, setClassMode, setCharClass)}
                   >
+                    <option value="">Choose a class…</option>
                     {DND5E_CLASSES.map((c) => (
                       <option key={c.name} value={c.name}>
                         {c.name}
@@ -1104,13 +1169,11 @@ export function CharacterCreationWizard({
                     )}
                     <option value="__other__">Other (homebrew)</option>
                   </select>
-                  {!DND5E_CLASSES.some((c) => c.name.toLowerCase() === charClass.trim().toLowerCase()) &&
-                    !customClasses.some((c) => c.name.toLowerCase() === charClass.trim().toLowerCase()) && (
+                  {pickerValue(charClass, classKnown, classMode) === "__other__" && (
                     <input
                       placeholder="Homebrew class name"
                       value={charClass}
                       onChange={(e) => setCharClass(e.target.value)}
-                      style={{ marginLeft: "0.4rem" }}
                     />
                   )}
                   {classProfs && (
@@ -1155,14 +1218,10 @@ export function CharacterCreationWizard({
               {system === "dnd5e" ? (
                 <>
                   <select
-                    value={
-                      SRD_RACES.some((r) => r.name.toLowerCase() === raceOrAncestry.trim().toLowerCase()) ||
-                      customRaces.some((r) => r.name.toLowerCase() === raceOrAncestry.trim().toLowerCase())
-                        ? raceOrAncestry
-                        : "__other__"
-                    }
-                    onChange={(e) => setRaceOrAncestry(e.target.value === "__other__" ? "" : e.target.value)}
+                    value={pickerValue(raceOrAncestry, raceKnown, raceMode)}
+                    onChange={(e) => chooseListed(e.target.value, setRaceMode, setRaceOrAncestry)}
                   >
+                    <option value="">Choose a race…</option>
                     {SRD_RACES.map((r) => (
                       <option key={r.id} value={r.name}>
                         {r.name}
@@ -1180,8 +1239,7 @@ export function CharacterCreationWizard({
                     )}
                     <option value="__other__">Other (homebrew)</option>
                   </select>
-                  {!SRD_RACES.some((r) => r.name.toLowerCase() === raceOrAncestry.trim().toLowerCase()) &&
-                    !customRaces.some((r) => r.name.toLowerCase() === raceOrAncestry.trim().toLowerCase()) && (
+                  {pickerValue(raceOrAncestry, raceKnown, raceMode) === "__other__" && (
                     <input
                       placeholder="Homebrew race name"
                       value={raceOrAncestry}
@@ -1248,14 +1306,10 @@ export function CharacterCreationWizard({
               {system === "dnd5e" ? (
                 <>
                   <select
-                    value={
-                      SRD_BACKGROUNDS.some((b) => b.name.toLowerCase() === background.trim().toLowerCase()) ||
-                      customBackgrounds.some((b) => b.name.toLowerCase() === background.trim().toLowerCase())
-                        ? background
-                        : "__other__"
-                    }
-                    onChange={(e) => setBackground(e.target.value === "__other__" ? "" : e.target.value)}
+                    value={pickerValue(background, backgroundKnown, backgroundMode)}
+                    onChange={(e) => chooseListed(e.target.value, setBackgroundMode, setBackground)}
                   >
+                    <option value="">Choose a background…</option>
                     {SRD_BACKGROUNDS.map((b) => (
                       <option key={b.id} value={b.name}>
                         {b.name}
@@ -1273,13 +1327,11 @@ export function CharacterCreationWizard({
                     )}
                     <option value="__other__">Other (homebrew)</option>
                   </select>
-                  {!SRD_BACKGROUNDS.some((b) => b.name.toLowerCase() === background.trim().toLowerCase()) &&
-                    !customBackgrounds.some((b) => b.name.toLowerCase() === background.trim().toLowerCase()) && (
+                  {pickerValue(background, backgroundKnown, backgroundMode) === "__other__" && (
                     <input
                       placeholder="Homebrew background name"
                       value={background}
                       onChange={(e) => setBackground(e.target.value)}
-                      style={{ marginLeft: "0.4rem" }}
                     />
                   )}
                   {backgroundSkillNames.length > 0 && (
@@ -1412,16 +1464,23 @@ export function CharacterCreationWizard({
               />
             </label>
           </div>
-          {(!backgroundChoicesComplete || !classChoicesComplete || !raceAbilityChoicesComplete) && (
-            <p>
-              <small style={{ color: "var(--danger)" }}>Finish the class, race and background choices above before continuing.</small>
+          {!(identityComplete && backgroundChoicesComplete && classChoicesComplete && raceAbilityChoicesComplete) && (
+            <p className="form-error">
+              {!identityComplete
+                ? "Choose a class, race, and background to continue."
+                : !classChoicesComplete
+                  ? "Pick the remaining class skills before continuing."
+                  : !raceAbilityChoicesComplete
+                    ? "Assign each racial ability bonus before continuing."
+                    : "Finish the background choices before continuing."}
             </p>
           )}
           <p>
-            <button onClick={() => setStep("system")}>Back</button>{" "}
+            <button type="button" onClick={() => setStep("system")}>Back</button>{" "}
             <button
+              type="button"
               onClick={() => setStep(hasEquipmentStep ? "equipment" : "abilities")}
-              disabled={!backgroundChoicesComplete || !classChoicesComplete || !raceAbilityChoicesComplete}
+              disabled={!identityComplete || !backgroundChoicesComplete || !classChoicesComplete || !raceAbilityChoicesComplete}
             >
               {hasEquipmentStep ? "Next: equipment" : "Next: ability scores"}
             </button>

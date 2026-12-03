@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "./context/AuthContext";
 import { AuthPage } from "./pages/AuthPage";
 import { CampaignList } from "./pages/CampaignList";
@@ -10,130 +10,193 @@ import { CustomContentManager } from "./pages/CustomContentManager";
 import { BestiaryPage } from "./pages/BestiaryPage";
 import { ArenaPage } from "./pages/ArenaPage";
 import { SharedCharacterPage } from "./pages/SharedCharacterPage";
+import { BrandLockup } from "./components/BrandMark";
+import { historyMark, parseHash, toHash, type View } from "./nav";
+
+export type { View };
 
 const APP_VERSION = import.meta.env.VITE_APP_VERSION ?? "dev";
 const GIT_SHA = import.meta.env.VITE_GIT_SHA ?? "dev";
 
-export type View =
-  | { name: "home" }
-  | { name: "campaign"; campaignId: number }
-  | { name: "character"; characterId: number; back: View }
-  | { name: "create-character"; campaignId: number | null; back: View }
-  | { name: "admin" }
-  | { name: "custom-content"; editContentId?: number; back?: View }
-  | { name: "bestiary" }
-  | { name: "arena" }
-  /** Home's Settings tab, reachable directly from the header (#gui-rework). */
-  | { name: "settings" };
-
 function App() {
   const { user, loading, logout } = useAuth();
-  const [view, setView] = useState<View>({ name: "home" });
+  const [view, setView] = useState<View>(() => parseHash(window.location.hash));
+
+  useEffect(() => {
+    const mark = historyMark();
+    if (!window.location.hash) {
+      history.replaceState({ app: true }, "", "#/");
+    } else if (!mark.app) {
+      history.replaceState({ app: true, canBack: mark.canBack }, "", window.location.hash);
+    }
+    const onPop = () => setView(parseHash(window.location.hash));
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  function openView(next: View) {
+    const hash = toHash(next);
+    if (window.location.hash !== hash) {
+      history.pushState({ app: true, canBack: true }, "", hash);
+    }
+    setView(next);
+  }
+
+  function replaceView(next: View, canBack = false) {
+    history.replaceState({ app: true, canBack }, "", toHash(next));
+    setView(next);
+  }
+
+  /** In-app Back. Uses the browser history when this screen was opened from another,
+   * otherwise replaces the current hash with a sensible parent. */
+  function retreat(fallback: View) {
+    if (historyMark().canBack) history.back();
+    else replaceView(fallback);
+  }
 
   // Public share links (/c/:token) bypass auth entirely -- checked before the loading/auth gates
   // below so an anonymous visitor never sees (or needs) the login page.
   const shareMatch = window.location.pathname.match(/^\/c\/([^/]+)\/?$/);
   if (shareMatch) return <SharedCharacterPage token={shareMatch[1]} />;
 
-  if (loading) return <p>Loading…</p>;
+  if (loading) return <div className="boot">Opening the book…</div>;
   if (!user) return <AuthPage />;
 
+  const shown: View =
+    view.name === "admin" && user.role !== "admin"
+      ? { name: "home" }
+      : view.name === "custom-content" && user.role === "player"
+        ? { name: "home" }
+        : view;
+
+  const playActive =
+    shown.name === "home" ||
+    shown.name === "campaign" ||
+    shown.name === "character" ||
+    shown.name === "create-character";
+
   return (
-    <div>
+    <div className="app-frame">
       <header className="no-print app-header">
-        <span className="brand">
-          <span className="brand__mark">⚔</span>
-          <span className="brand__wordmark">RPG Companion</span>
-        </span>
-        <span className="app-header__nav">
-          {/* Header is a real nav now: every destination is always visible and the current one
-              is marked, instead of buttons that hide themselves when you are already there. */}
-          <button className={`btn${view.name === "home" || view.name === "campaign" || view.name === "character" || view.name === "create-character" ? " btn--active" : ""}`} onClick={() => setView({ name: "home" })}>
-            Home
-          </button>
-          <button className={`btn${view.name === "bestiary" ? " btn--active" : ""}`} onClick={() => setView({ name: "bestiary" })}>
-            Bestiary
-          </button>
-          <button className={`btn${view.name === "arena" ? " btn--active" : ""}`} onClick={() => setView({ name: "arena" })}>
-            Arena
-          </button>
-          {(user.role === "dm" || user.role === "admin") && (
-            <button className={`btn${view.name === "custom-content" ? " btn--active" : ""}`} onClick={() => setView({ name: "custom-content" })}>
-              My custom content
-            </button>
-          )}
-          {user.role === "admin" && (
-            <button className={`btn${view.name === "admin" ? " btn--active" : ""}`} onClick={() => setView({ name: "admin" })}>
-              Admin panel
-            </button>
-          )}
-          <button className={`btn${view.name === "settings" ? " btn--active" : ""}`} onClick={() => setView({ name: "settings" })}>
-            Settings
-          </button>
-          <span style={{ color: "var(--text-muted)", fontSize: "0.85rem", marginLeft: "0.25rem" }}>
-            {user.username}
-          </span>
+        <button type="button" className="brand-home" onClick={() => openView({ name: "home" })}>
+          <BrandLockup />
+        </button>
+        <div className="app-header__session">
+          <span className="user-chip">{user.username}</span>
           <button className="btn" onClick={() => logout()}>
             Log out
           </button>
-        </span>
+        </div>
+        <nav className="app-header__nav" aria-label="Primary">
+          <button className={`btn${playActive ? " btn--active" : ""}`} onClick={() => openView({ name: "home" })}>
+            Home
+          </button>
+          <button
+            className={`btn${shown.name === "bestiary" ? " btn--active" : ""}`}
+            onClick={() => openView({ name: "bestiary" })}
+          >
+            Bestiary
+          </button>
+          <button className={`btn${shown.name === "arena" ? " btn--active" : ""}`} onClick={() => openView({ name: "arena" })}>
+            Arena
+          </button>
+          {(user.role === "dm" || user.role === "admin") && (
+            <button
+              className={`btn${shown.name === "custom-content" ? " btn--active" : ""}`}
+              onClick={() => openView({ name: "custom-content" })}
+            >
+              Custom content
+            </button>
+          )}
+          {user.role === "admin" && (
+            <button className={`btn${shown.name === "admin" ? " btn--active" : ""}`} onClick={() => openView({ name: "admin" })}>
+              Admin
+            </button>
+          )}
+          <button
+            className={`btn${shown.name === "settings" ? " btn--active" : ""}`}
+            onClick={() => openView({ name: "settings" })}
+          >
+            Settings
+          </button>
+        </nav>
       </header>
 
-      {view.name === "home" && (
-        <CampaignList
-          onOpenCampaign={(campaignId) => setView({ name: "campaign", campaignId })}
-          onOpenCharacter={(characterId) => setView({ name: "character", characterId, back: view })}
-          onCreateCharacter={() => setView({ name: "create-character", campaignId: null, back: view })}
-        />
-      )}
-      {view.name === "settings" && (
-        <CampaignList
-          initialTab="settings"
-          onOpenCampaign={(campaignId) => setView({ name: "campaign", campaignId })}
-          onOpenCharacter={(characterId) => setView({ name: "character", characterId, back: { name: "home" } })}
-          onCreateCharacter={() => setView({ name: "create-character", campaignId: null, back: { name: "home" } })}
-        />
-      )}
-      {view.name === "campaign" && (
-        <CampaignDashboard
-          campaignId={view.campaignId}
-          onBack={() => setView({ name: "home" })}
-          onOpenCharacter={(characterId) => setView({ name: "character", characterId, back: view })}
-          onCreateCharacter={() =>
-            setView({ name: "create-character", campaignId: view.campaignId, back: view })
-          }
-        />
-      )}
-      {view.name === "character" && (
-        <CharacterSheetPage characterId={view.characterId} onBack={() => setView(view.back)} />
-      )}
-      {view.name === "create-character" && (
-        <CharacterCreationWizard
-          campaignId={view.campaignId}
-          onDone={(characterId) =>
-            characterId === null
-              ? setView(view.back)
-              : setView({ name: "character", characterId, back: view.back })
-          }
-        />
-      )}
-      {view.name === "admin" && (
-        <AdminPanel
-          onBack={() => setView({ name: "home" })}
-          onOpenCharacter={(characterId) => setView({ name: "character", characterId, back: { name: "admin" } })}
-          onEditContent={(editContentId) => setView({ name: "custom-content", editContentId, back: { name: "admin" } })}
-        />
-      )}
-      {view.name === "custom-content" && (
-        <CustomContentManager
-          onBack={() => setView(view.back ?? { name: "home" })}
-          editContentId={view.editContentId}
-        />
-      )}
-      {view.name === "bestiary" && <BestiaryPage onBack={() => setView({ name: "home" })} />}
-      {view.name === "arena" && <ArenaPage onBack={() => setView({ name: "home" })} />}
+      <main className="app-main">
+        {shown.name === "home" && (
+          <CampaignList
+            onOpenCampaign={(campaignId) => openView({ name: "campaign", campaignId })}
+            onOpenCharacter={(characterId) =>
+              openView({ name: "character", characterId, back: { name: "home" } })
+            }
+            onCreateCharacter={() =>
+              openView({ name: "create-character", campaignId: null, back: { name: "home" } })
+            }
+          />
+        )}
+        {shown.name === "settings" && (
+          <CampaignList
+            initialTab="settings"
+            onOpenCampaign={(campaignId) => openView({ name: "campaign", campaignId })}
+            onOpenCharacter={(characterId) =>
+              openView({ name: "character", characterId, back: { name: "home" } })
+            }
+            onCreateCharacter={() =>
+              openView({ name: "create-character", campaignId: null, back: { name: "home" } })
+            }
+          />
+        )}
+        {shown.name === "campaign" && (
+          <CampaignDashboard
+            campaignId={shown.campaignId}
+            onBack={() => retreat({ name: "home" })}
+            onOpenCharacter={(characterId) =>
+              openView({ name: "character", characterId, back: { name: "campaign", campaignId: shown.campaignId } })
+            }
+            onCreateCharacter={() =>
+              openView({
+                name: "create-character",
+                campaignId: shown.campaignId,
+                back: { name: "campaign", campaignId: shown.campaignId },
+              })
+            }
+          />
+        )}
+        {shown.name === "character" && (
+          <CharacterSheetPage characterId={shown.characterId} onBack={() => retreat(shown.back)} />
+        )}
+        {shown.name === "create-character" && (
+          <CharacterCreationWizard
+            campaignId={shown.campaignId}
+            onDone={(characterId) =>
+              characterId === null
+                ? retreat(shown.back)
+                : replaceView({ name: "character", characterId, back: shown.back }, true)
+            }
+          />
+        )}
+        {shown.name === "admin" && (
+          <AdminPanel
+            onBack={() => retreat({ name: "home" })}
+            onOpenCharacter={(characterId) =>
+              openView({ name: "character", characterId, back: { name: "admin" } })
+            }
+            onEditContent={(editContentId) =>
+              openView({ name: "custom-content", editContentId, back: { name: "admin" } })
+            }
+          />
+        )}
+        {shown.name === "custom-content" && (
+          <CustomContentManager
+            onBack={() => retreat(shown.back ?? { name: "home" })}
+            editContentId={shown.editContentId}
+          />
+        )}
+        {shown.name === "bestiary" && <BestiaryPage onBack={() => retreat({ name: "home" })} />}
+        {shown.name === "arena" && <ArenaPage onBack={() => retreat({ name: "home" })} />}
+      </main>
 
-      <footer className="no-print" style={{ padding: "0.75rem 2rem", textAlign: "center", fontSize: "0.75rem", color: "var(--text-dim)" }}>
+      <footer className="no-print app-footer">
         RPG Companion v{APP_VERSION} · {GIT_SHA}
       </footer>
     </div>

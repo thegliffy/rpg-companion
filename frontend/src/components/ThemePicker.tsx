@@ -8,7 +8,7 @@ import { cardRaised } from "../styles";
 // themes.css deliberately -- a swatch has to render a theme that isn't currently applied, so it
 // can't read the live tokens.
 const SWATCHES: Record<ThemeId, { bg: string; ink: string; accent: string }> = {
-  default: { bg: "#ffffff", ink: "#6b6375", accent: "#aa3bff" },
+  default: { bg: "#100e0c", ink: "#f4ecdf", accent: "#e2b15a" },
   ledger: { bg: "#f6f2e8", ink: "#1c1a17", accent: "#8c2f22" },
   vellum: { bg: "#e5d7b8", ink: "#241a10", accent: "#6d3719" },
   graph: { bg: "#fbfaf7", ink: "#2f343a", accent: "#2f5d8a" },

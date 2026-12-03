@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import type { CampaignSummary } from "shared";
 import * as campaignsApi from "../api/campaigns";
 import { useAuth } from "../context/AuthContext";
@@ -22,16 +22,6 @@ import { InitiativeTracker } from "../components/InitiativeTracker";
 /** Home = the stuff you touch every session; Settings = account preferences. */
 type HomeTab = "play" | "settings";
 
-const tabBtn = (active: boolean): CSSProperties => ({
-  padding: "0.35rem 1rem",
-  borderRadius: 999,
-  border: `1px solid ${active ? "var(--accent)" : "var(--border-strong)"}`,
-  background: active ? "var(--accent)" : "transparent",
-  color: active ? "var(--accent-contrast)" : "var(--text-muted)",
-  fontWeight: 700,
-  cursor: "pointer",
-});
-
 export function CampaignList({
   onOpenCampaign,
   onOpenCharacter,
@@ -45,7 +35,7 @@ export function CampaignList({
   initialTab?: HomeTab;
 }) {
   const { user } = useAuth();
-  const [tab, setTab] = useState<HomeTab>(initialTab);
+  const tab = initialTab;
   const [campaigns, setCampaigns] = useState<CampaignSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -100,25 +90,24 @@ export function CampaignList({
 
   return (
     <div className="page-shell">
-      <div className="hero" style={{ marginBottom: "0.25rem" }}>
-        <p className="eyebrow" style={{ margin: 0 }}>Welcome back</p>
-        <h1 style={{ margin: 0 }}>{user?.username}</h1>
+      <div className="hero">
+        <p className="eyebrow">{tab === "settings" ? "Account" : "Welcome back"}</p>
+        <h1>{tab === "settings" ? "Settings" : user?.username}</h1>
         <p className="hero__description">
-          Your characters, campaigns, dice and notes — everything a tabletop adventurer carries.
+          {tab === "settings"
+            ? "Theme, dice, and password. These follow your account onto every device."
+            : "Characters, campaigns, dice, and notes — everything you need once the session starts."}
         </p>
+        {tab === "play" && (
+          <div className="hero__actions">
+            <button type="button" className="btn btn--primary" onClick={onCreateCharacter}>
+              New character
+            </button>
+          </div>
+        )}
       </div>
 
-      {error && <p style={{ color: "var(--danger)" }}>{error}</p>}
-
-      {/* Two tabs instead of one long mixed grid: Play vs Settings. */}
-      <div role="tablist" aria-label="Home sections" style={{ display: "flex", gap: "0.5rem", margin: "1rem 0" }}>
-        <button type="button" role="tab" aria-selected={tab === "play"} style={tabBtn(tab === "play")} onClick={() => setTab("play")}>
-          Play
-        </button>
-        <button type="button" role="tab" aria-selected={tab === "settings"} style={tabBtn(tab === "settings")} onClick={() => setTab("settings")}>
-          Settings
-        </button>
-      </div>
+      {error && <p className="form-error">{error}</p>}
 
       {tab === "play" && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: "1rem" }}>

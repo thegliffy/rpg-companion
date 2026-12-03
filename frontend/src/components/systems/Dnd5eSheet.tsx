@@ -2049,10 +2049,11 @@ export function Dnd5eSheet({
       </>)}
 
       {combatSub === "martial" && (<>
-      <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap" }}>
-        {/* Ability rail: one card per ability, holding score, modifier, and save */}
-        <div style={{ ...cardRaised, flex: "0 0 auto", display: "flex", flexDirection: "column", gap: "0.5rem", minWidth: "13rem" }}>
+      <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap", alignItems: "flex-start" }}>
+        {/* Ability scores as a wrapping grid so the six cards sit in one band instead of a tall rail. */}
+        <div style={{ ...cardRaised, flex: "1 1 100%" }}>
           <h3 style={{ margin: 0 }}>Abilities</h3>
+          <div className="ability-grid">
           {(() => {
             const grantedSaveAbilities = effectSaveProficiencies(sheet);
             return DND5E_ABILITIES.map((a) => {
@@ -2110,12 +2111,13 @@ export function Dnd5eSheet({
               );
             });
           })()}
+          </div>
         </div>
 
         {/* Skills, grouped by parent ability */}
-        <div style={{ ...box, flex: "1 1 300px" }}>
+        <div className="skill-panel" style={{ ...box, flex: "1 1 100%" }}>
           <h3>Skills</h3>
-          <div style={{ columnCount: 2, columnGap: "1.5rem" }}>
+          <div className="skill-columns">
             {(() => {
               const grantedSkillIds = effectSkillProficiencies(sheet);
               return DND5E_ABILITIES.map((a) => {
@@ -3284,6 +3286,7 @@ export function Dnd5eSheet({
             <option key={ci.id} value={ci.name} />
           ))}
         </datalist>
+        <p className="item-legend">Each row is name, quantity, weight in pounds, value in gold, then notes.</p>
         {sheet.items.map((item, i) => {
           function updateItem(patch: Partial<Dnd5eSheetData["items"][number]>) {
             set("items", sheet.items.map((x, j) => (j === i ? { ...x, ...patch } : x)));
@@ -3343,7 +3346,7 @@ export function Dnd5eSheet({
           )?.description;
           return (
             <div key={item.id} style={{ ...card, marginBottom: "0.5rem" }}>
-              <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+              <div className="item-row" style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
                 <input
                   placeholder="Item"
                   list="srd-magic-items-list"
