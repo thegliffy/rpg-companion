@@ -43,15 +43,7 @@ function MonsterDetail({ monster }: { monster: SrdMonster }) {
         <strong>{speedText(monster.speed)}</strong>
       </div>
 
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(6, 1fr)",
-          gap: "0.5rem",
-          textAlign: "center",
-          margin: "0.75rem 0",
-        }}
-      >
+      <div className="monster-abilities">
         {(["str", "dex", "con", "int", "wis", "cha"] as const).map((a) => (
           <div key={a}>
             <div style={{ fontWeight: "bold" }}>{a.toUpperCase()}</div>
@@ -192,20 +184,23 @@ export function BestiaryPage({ onBack }: { onBack: () => void }) {
   const selected = selectedId ? allMonsters.find((m) => m.id === selectedId) : undefined;
 
   return (
-    <div style={{ maxWidth: 900, margin: "2rem auto", padding: "0 1rem" }}>
-      <button onClick={onBack}>&larr; Back</button>
-      <h1>Bestiary</h1>
-      <p style={{ color: "var(--text-muted)" }}>
-        {SRD_MONSTERS.length} SRD monsters{customMonsters.length > 0 ? ` + ${customMonsters.length} homebrew` : ""}.
-        Source: 5e SRD 5.1 (CC-BY-4.0, via the open 5e-bits/5e-database project).
-      </p>
+    <div className="page">
+      <button type="button" className="btn" onClick={onBack}>&larr; Back</button>
+      <header className="page-intro">
+        <p className="eyebrow">Reference</p>
+        <h1>Bestiary</h1>
+        <p className="lede">
+          {SRD_MONSTERS.length} SRD monsters{customMonsters.length > 0 ? ` + ${customMonsters.length} homebrew` : ""}.
+          Source: 5e SRD 5.1 (CC-BY-4.0, via the open 5e-bits/5e-database project).
+        </p>
+      </header>
 
-      <div style={{ display: "flex", gap: "0.5rem", marginBottom: "1rem", flexWrap: "wrap" }}>
+      <div className="filter-bar">
         <input
           placeholder="Search by name…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          style={{ flex: 1, minWidth: 200 }}
+          aria-label="Search monsters"
         />
         <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
           <option value="">All types</option>
@@ -225,23 +220,15 @@ export function BestiaryPage({ onBack }: { onBack: () => void }) {
         </select>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "280px 1fr", gap: "1rem", alignItems: "start" }}>
-        <div style={{ ...cardRaised, maxHeight: "70vh", overflowY: "auto", padding: 0 }}>
+      <div className="split-pane">
+        <div className="split-pane__list" style={{ ...cardRaised, padding: 0 }}>
           {filtered.length === 0 && <p style={{ padding: "0.5rem" }}>No monsters match.</p>}
           {filtered.map((m) => (
             <button
               key={m.id}
               type="button"
+              className={`monster-list-btn${m.id === selectedId ? " is-selected" : ""}`}
               onClick={() => setSelectedId(m.id)}
-              style={{
-                display: "block",
-                width: "100%",
-                textAlign: "left",
-                padding: "0.4rem 0.6rem",
-                border: "none",
-                borderBottom: "1px solid var(--border-faint)",
-                background: m.id === selectedId ? "var(--surface-sunken)" : "transparent",
-              }}
             >
               {m.name} <small style={{ color: "var(--text-dim)" }}>(CR {formatMonsterCR(m.cr)})</small>
               {customMonsterIds.has(m.id) && <small style={{ color: "var(--warning)" }}> (homebrew)</small>}
@@ -249,7 +236,13 @@ export function BestiaryPage({ onBack }: { onBack: () => void }) {
           ))}
         </div>
 
-        {selected ? <MonsterDetail monster={selected} /> : <p>Select a monster to view its stat block.</p>}
+        {selected ? (
+          <MonsterDetail monster={selected} />
+        ) : (
+          <div style={cardRaised}>
+            <p className="lede">Select a monster to view its stat block.</p>
+          </div>
+        )}
       </div>
     </div>
   );

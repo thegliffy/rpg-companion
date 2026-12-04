@@ -278,10 +278,13 @@ export function ArenaPage({ onBack }: { onBack: () => void }) {
   }
 
   return (
-    <div style={{ maxWidth: 800, margin: "2rem auto", padding: "0 1rem" }}>
-      <button onClick={onBack}>&larr; Back</button>
-      <h1>Arena</h1>
-      {error && <p style={{ color: "var(--danger)" }}>{error}</p>}
+    <div className="page">
+      <button type="button" className="btn" onClick={onBack}>&larr; Back</button>
+      <header className="page-intro">
+        <p className="eyebrow">Sparring</p>
+        <h1>Arena</h1>
+      </header>
+      {error && <p className="form-error">{error}</p>}
 
       {phase === "setup" && (
         <div>
@@ -290,7 +293,7 @@ export function ArenaPage({ onBack }: { onBack: () => void }) {
             pulled from their sheet).
           </p>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
+          <div className="duo">
             <div style={cardRaised}>
               <h3>Side A</h3>
               <select value={sideAId} onChange={(e) => setSideAId(e.target.value ? Number(e.target.value) : "")}>
@@ -358,7 +361,16 @@ export function ArenaPage({ onBack }: { onBack: () => void }) {
             </div>
           </div>
 
-          <button onClick={startFight} disabled={busy} style={{ marginTop: "1rem", fontSize: "1.1rem", padding: "0.5rem 2rem" }}>
+          <button
+            className="btn btn--primary"
+            onClick={startFight}
+            disabled={
+              busy ||
+              sideAId === "" ||
+              (sideBKind === "monster" ? sideBMonsterId === "" : sideBCharId === "")
+            }
+            style={{ marginTop: "0.25rem", justifySelf: "start" }}
+          >
             {busy ? "Rolling…" : "Start fight"}
           </button>
         </div>
@@ -366,7 +378,7 @@ export function ArenaPage({ onBack }: { onBack: () => void }) {
 
       {(phase === "battle" || phase === "finished") && a && b && (
         <div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem", marginBottom: "1rem" }}>
+          <div className="duo" style={{ marginBottom: "1rem" }}>
             {[
               { c: a, isA: true },
               { c: b, isA: false },

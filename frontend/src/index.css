@@ -12,64 +12,65 @@
  * (#666/#555/#777/#888/#999) and four for borders. Text collapses to two roles (muted/dim); borders
  * keep four, because those genuinely read as different weights in the layout. */
 :root {
-  /* Default theme restyled after the Statkeeper reference: dark navy canvas, warm cream text,
-   * gold accent, serif display face. Values lifted from the reference's own design tokens. */
+  /* Grimoire — the default theme. Candlelit ink, antique gold, Cinzel display.
+   * Other themes override these tokens in themes.css; components never hard-code a palette. */
 
   /* Native widgets (select popups, scrollbars, date pickers) render dark on the dark themes --
    * without this, a themed page still pops a white OS dropdown, which is the loudest remaining
    * "unstyled" signal. Light themes in themes.css set `light` explicitly. */
   color-scheme: dark;
 
-  --surface: #10161f;
-  --surface-raised: #171e2a;
-  --surface-sunken: #0c1119;
+  --surface: #100e0c;
+  --surface-raised: #1c1714;
+  --surface-sunken: #0b0908;
 
-  --text: #e8e0d4;
-  --text-heading: #fff9ef;
-  --text-muted: #a99e91;
-  --text-dim: #8b8175;
+  --text: #f4ecdf;
+  --text-heading: #fff8ee;
+  --text-muted: #cbbba6;
+  --text-dim: #a89480;
 
-  --border-faint: rgba(239, 228, 212, 0.08);
-  --border-subtle: rgba(239, 228, 212, 0.13);
-  --border: rgba(239, 228, 212, 0.13);
-  --border-strong: rgba(239, 228, 212, 0.22);
+  --border-faint: rgba(226, 184, 120, 0.08);
+  --border-subtle: rgba(226, 184, 120, 0.14);
+  --border: rgba(226, 184, 120, 0.2);
+  --border-strong: rgba(232, 198, 140, 0.38);
   /* The app frame's own hairline, distinct from component borders. */
-  --frame-border: rgba(239, 228, 212, 0.1);
+  --frame-border: rgba(226, 184, 120, 0.16);
 
-  --accent: #d7ab63;
+  --accent: #e2b15a;
   --accent-contrast: #1a1206;
-  --danger: #e16d61;
-  --success: #62b884;
-  --warning: #e3934f;
-  --warning-bg: #2a2012;
-  --overlay: rgba(3, 6, 10, 0.78);
-  --code-bg: #1a2230;
+  --danger: #e57b6e;
+  --success: #7dcaa0;
+  --warning: #e3a15a;
+  --warning-bg: #2c2116;
+  --overlay: rgba(8, 6, 4, 0.74);
+  --code-bg: #261e18;
 
   /* Reference palette extras, kept as their own roles so ui.css can use them directly. */
-  --gold: #d7ab63;
-  --gold-bright: #f0c87f;
-  --info-accent: #9cb2c6;
-  --surface-soft: rgba(255, 255, 255, 0.043);
-  --surface-hover: rgba(255, 255, 255, 0.075);
-  --brand-gradient-end: #78332f;
+  --gold: #e2b15a;
+  --gold-bright: #f3ddb0;
+  --info-accent: #d9c7ae;
+  --surface-soft: rgba(226, 177, 90, 0.07);
+  --surface-hover: rgba(226, 177, 90, 0.14);
+  --brand-gradient-end: #6e2e2a;
 
-  --font-body: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-display: Georgia, "Times New Roman", serif;
+  --font-body: "Source Sans 3", "Segoe UI", sans-serif;
+  --font-display: Cinzel, Palatino, "Palatino Linotype", Georgia, serif;
   --font-data: ui-monospace, Consolas, monospace;
-  --radius: 12px;
+  --radius: 14px;
 
-  /* Decorative page texture. The default carries a faint warm vignette (every app audited grounds
-   * its canvas with texture, never flat fill); paper/grid themes set their own. */
+  /* Candlelight at the top, a banked ember in the corner. Paper themes replace this. */
   --surface-texture:
-    radial-gradient(ellipse at 22% 4%, rgba(215, 171, 99, 0.05), transparent 52%),
-    radial-gradient(ellipse at 80% 96%, rgba(120, 51, 47, 0.07), transparent 55%);
+    radial-gradient(ellipse 90% 55% at 12% -8%, rgba(226, 177, 90, 0.18), transparent 58%),
+    radial-gradient(ellipse 55% 42% at 100% 0%, rgba(120, 42, 36, 0.28), transparent 52%),
+    radial-gradient(ellipse 70% 45% at 50% 115%, rgba(226, 177, 90, 0.07), transparent 55%);
   --surface-texture-size: auto;
 
-  /* Elevation for raised cards -- only Folio sets a real shadow; every other theme stays flat. */
-  --shadow-card: 0 14px 36px rgba(0, 0, 0, 0.3);
+  --shadow-card: 0 16px 40px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 236, 210, 0.05);
 
-  font: 18px/145% var(--font-body);
-  letter-spacing: 0.18px;
+  /* Unitless line-height so headings inherit a ratio, not a 18px-based pixel value
+   * (a percentage here computes once and overlaps every wrapped title). */
+  font: 17px/1.5 var(--font-body);
+  letter-spacing: 0.01em;
   color: var(--text);
   background: var(--surface);
   font-synthesis: none;
@@ -83,16 +84,20 @@
   }
 }
 
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
 #root {
-  width: 1126px;
-  max-width: 100%;
-  margin: 0 auto;
-  text-align: center;
-  border-inline: 1px solid var(--frame-border);
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  text-align: left;
   min-height: 100svh;
   display: flex;
   flex-direction: column;
-  box-sizing: border-box;
 }
 
 body {
@@ -113,23 +118,18 @@ h3 {
 }
 
 h1 {
-  font-size: 56px;
-  letter-spacing: -1.68px;
-  margin: 32px 0;
-  @media (max-width: 1024px) {
-    font-size: 36px;
-    margin: 20px 0;
-  }
+  font-size: clamp(2.1rem, 4.6vw, 3.35rem);
+  line-height: 1.08;
+  letter-spacing: 0.01em;
+  font-weight: 700;
+  margin: 0.4rem 0 0.8rem;
 }
 
 h2 {
-  font-size: 24px;
-  line-height: 118%;
-  letter-spacing: -0.24px;
-  margin: 0 0 8px;
-  @media (max-width: 1024px) {
-    font-size: 20px;
-  }
+  font-size: 1.45rem;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  margin: 0 0 0.5rem;
 }
 
 p {
@@ -148,8 +148,9 @@ button {
   color: var(--text);
   background-color: var(--surface-raised);
   border: 1px solid var(--border-strong);
-  border-radius: calc(var(--radius) * 0.4);
-  padding: 0.4rem 0.7rem;
+  border-radius: calc(var(--radius) * 0.45);
+  padding: 0.48rem 0.75rem;
+  max-width: 100%;
   transition: border-color 120ms ease, box-shadow 120ms ease, background-color 120ms ease,
     transform 120ms ease;
 }
@@ -218,8 +219,8 @@ button {
 }
 
 button:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong));
-  background-color: color-mix(in srgb, var(--surface-raised) 88%, var(--accent) 10%);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong));
+  background-color: color-mix(in srgb, var(--surface-raised) 82%, var(--accent) 18%);
   transform: translateY(-1px);
 }
 
@@ -235,14 +236,36 @@ button[type="submit"] {
   color: var(--accent-contrast);
 }
 
+/* These must beat the generic `button:hover` rule (it includes an element selector).
+ * Without this, a gold active/submit button picks up a dark hover fill while its
+ * ink stays dark, and the label disappears. */
+button.btn--active:hover:not(:disabled),
+button.btn--primary:hover:not(:disabled),
 button[type="submit"]:hover:not(:disabled) {
-  background-color: color-mix(in srgb, var(--accent) 88%, #ffffff 12%);
-  border-color: color-mix(in srgb, var(--accent) 88%, #ffffff 12%);
+  background-color: color-mix(in srgb, var(--accent) 86%, #ffffff);
+  border-color: color-mix(in srgb, var(--accent) 86%, #ffffff);
+  color: var(--accent-contrast);
 }
 
 button:disabled {
   cursor: default;
-  opacity: 0.6;
+  opacity: 0.55;
+}
+
+/* Locked sheet fields (name, class, background after creation) stay readable.
+ * A greyed-out control looked broken rather than intentionally fixed. */
+input:disabled,
+select:disabled,
+textarea:disabled {
+  opacity: 1;
+  color: var(--text);
+  background-color: var(--surface-sunken);
+  cursor: not-allowed;
+}
+
+input[type="number"] {
+  padding-inline: 0.35rem;
+  min-width: 4.25rem;
 }
 
 a {

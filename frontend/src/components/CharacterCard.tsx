@@ -106,7 +106,7 @@ export function CharacterCard({
             </p>
           )}
           {statPills(character)}
-          <SheetSummary character={character} />
+          {!classLine && <SheetSummary character={character} />}
         </div>
       </div>
       {actions && (

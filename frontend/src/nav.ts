@@ -1,0 +1,74 @@
+export type View =
+  | { name: "home" }
+  | { name: "campaign"; campaignId: number }
+  | { name: "character"; characterId: number; back: View }
+  | { name: "create-character"; campaignId: number | null; back: View }
+  | { name: "admin" }
+  | { name: "custom-content"; editContentId?: number; back?: View }
+  | { name: "bestiary" }
+  | { name: "arena" }
+  /** Home's Settings tab, reachable directly from the header. */
+  | { name: "settings" };
+
+/** Hash routes so reload and the browser Back button return to the same screen.
+ * Public share links stay on `/c/:token` and never come through here. */
+export function toHash(view: View): string {
+  switch (view.name) {
+    case "home":
+      return "#/";
+    case "settings":
+      return "#/settings";
+    case "bestiary":
+      return "#/bestiary";
+    case "arena":
+      return "#/arena";
+    case "admin":
+      return "#/admin";
+    case "custom-content":
+      return view.editContentId != null ? `#/content/${view.editContentId}` : "#/content";
+    case "campaign":
+      return `#/campaign/${view.campaignId}`;
+    case "character":
+      return `#/character/${view.characterId}`;
+    case "create-character":
+      return view.campaignId != null ? `#/new/${view.campaignId}` : "#/new";
+  }
+}
+
+export function parseHash(hash: string): View {
+  const raw = hash.replace(/^#/, "");
+  const path = raw === "" || raw === "/" ? "/" : raw.replace(/\/$/, "");
+  const [head, id] = path.split("/").filter(Boolean);
+  const num = id != null && id !== "" && Number.isFinite(Number(id)) ? Number(id) : null;
+
+  switch (head) {
+    case undefined:
+      return { name: "home" };
+    case "settings":
+      return { name: "settings" };
+    case "bestiary":
+      return { name: "bestiary" };
+    case "arena":
+      return { name: "arena" };
+    case "admin":
+      return { name: "admin" };
+    case "content":
+      return num != null ? { name: "custom-content", editContentId: num } : { name: "custom-content" };
+    case "campaign":
+      return num != null ? { name: "campaign", campaignId: num } : { name: "home" };
+    case "character":
+      return num != null
+        ? { name: "character", characterId: num, back: { name: "home" } }
+        : { name: "home" };
+    case "new":
+      return { name: "create-character", campaignId: num, back: { name: "home" } };
+    default:
+      return { name: "home" };
+  }
+}
+
+export type HistoryMark = { app?: boolean; canBack?: boolean };
+
+export function historyMark(): HistoryMark {
+  return (history.state ?? {}) as HistoryMark;
+}

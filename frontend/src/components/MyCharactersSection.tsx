@@ -42,7 +42,14 @@ export function MyCharactersSection({
       <h2 style={{ marginTop: 0 }}>My characters</h2>
       {error && <p style={{ color: "var(--danger)" }}>{error}</p>}
 
-      {characters.length === 0 && <p>No characters yet.</p>}
+      {characters.length === 0 && (
+        <div className="empty-state">
+          <p>No characters yet. A sheet is the fastest way in.</p>
+          <button type="button" className="btn btn--primary" onClick={onCreateCharacter}>
+            Create your first character
+          </button>
+        </div>
+      )}
 
       {characters.map((c) => (
         <CharacterCard
@@ -88,7 +95,11 @@ export function MyCharactersSection({
         />
       ))}
 
-      <button onClick={onCreateCharacter}>New character</button>
+      {characters.length > 0 && (
+        <button type="button" className="btn" onClick={onCreateCharacter}>
+          New character
+        </button>
+      )}
     </div>
   );
 }

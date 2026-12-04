@@ -22,40 +22,128 @@
   width: fit-content;
 }
 
+button.brand-home {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: inherit;
+}
+
+button.brand-home:hover {
+  background: transparent;
+  background-color: transparent;
+  border-color: transparent;
+  transform: none;
+}
+
 .brand__mark {
-  width: 2.5rem;
-  height: 2.5rem;
+  width: 2.65rem;
+  height: 2.65rem;
   display: grid;
   place-items: center;
-  background: linear-gradient(145deg, var(--danger), var(--brand-gradient-end, var(--danger)));
+  flex: none;
   color: var(--accent-contrast);
-  border-radius: 0.65rem 0.65rem 0.65rem 0.18rem;
-  font-size: 1.35rem;
-  font-family: var(--font-display);
-  font-weight: 800;
+  background: linear-gradient(155deg, var(--gold-bright, var(--accent)) 0%, var(--accent) 46%, var(--brand-gradient-end, var(--danger)) 100%);
+  border-radius: 0.75rem 0.75rem 0.95rem 0.28rem;
+  box-shadow: inset 0 1px 0 rgba(255, 248, 230, 0.45), 0 8px 18px rgba(0, 0, 0, 0.28);
 }
 
 .brand__wordmark {
-  font-size: 1.05rem;
-  letter-spacing: -0.01em;
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  font-size: 1.02rem;
+  letter-spacing: 0.04em;
+  line-height: 1;
+}
+
+.brand__tag {
+  font-family: var(--font-body);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--accent);
 }
 
 /* ---- App header -------------------------------------------------------- */
 
 .app-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 1rem;
+  gap: 0.65rem 0.75rem;
   flex-wrap: wrap;
-  padding: 1.1rem 1.5rem;
+  padding: 0.75rem clamp(0.85rem, 2.5vw, 1.5rem);
+  background: color-mix(in srgb, var(--surface) 84%, transparent);
+  backdrop-filter: blur(16px) saturate(1.2);
+  border-bottom: 1px solid var(--border);
+}
+
+.app-header__nav,
+.app-header__session {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.brand-home {
+  order: 1;
 }
 
 .app-header__nav {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
+  order: 2;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+}
+
+.app-header__session {
+  order: 3;
+}
+
+.user-chip {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  font-weight: 700;
+  max-width: 9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-left: 0.35rem;
+}
+
+@media (max-width: 900px) {
+  .brand-home {
+    order: 1;
+  }
+
+  .app-header__session {
+    order: 2;
+    margin-left: auto;
+  }
+
+  .app-header__nav {
+    order: 3;
+    flex: 1 1 100%;
+    justify-content: flex-start;
+  }
+
+  .app-header__nav .btn {
+    padding: 0.38rem 0.7rem;
+  }
+
+  .brand__tag {
+    display: none;
+  }
+
+  /* A sticky tab bar under a two-row header just hides the tabs. Let them scroll. */
+  .view-nav {
+    position: static;
+  }
 }
 
 /* ---- Hero panel -------------------------------------------------------- */
@@ -82,10 +170,26 @@
 .hero h1 {
   color: var(--text-heading);
   font-family: var(--font-display);
-  letter-spacing: -0.045em;
+  letter-spacing: 0.01em;
   margin: 0;
   font-size: clamp(2.15rem, 4vw, 3.45rem);
-  line-height: 0.98;
+  line-height: 1.05;
+}
+
+.hero h1::after {
+  content: "";
+  display: block;
+  width: 4.25rem;
+  height: 2px;
+  margin-top: 0.7rem;
+  background: linear-gradient(90deg, var(--accent), transparent);
+}
+
+.hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.35rem;
 }
 
 .hero__description {
@@ -316,7 +420,7 @@
    * shell past #root and spawning a horizontal scrollbar on every page. */
   box-sizing: border-box;
   margin: 0 auto;
-  padding: 0 clamp(1rem, 3vw, 2rem) 2rem;
+  padding: 1.1rem clamp(1rem, 3vw, 2rem) 2rem;
   display: grid;
   gap: 1rem;
 }
@@ -331,35 +435,56 @@
 
 .view-nav {
   position: sticky;
-  top: 0;
-  z-index: 35;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  /* Sit just under the app header instead of the viewport top, so it doesn't slide under it. */
+  top: 4.6rem;
+  z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
   border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
   backdrop-filter: blur(14px) saturate(1.15);
   border-radius: 0.9rem;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .view-nav button {
   border: 0;
   border-right: 1px solid var(--border);
+  border-radius: 0;
+  flex: 1 1 7.5rem;
   min-width: 0;
-  min-height: 3.25rem;
+  min-height: 3.1rem;
   color: var(--text-muted);
   cursor: pointer;
   text-align: center;
   background: transparent;
-  gap: 0.07rem;
-  padding: 0.58rem 0.9rem;
+  padding: 0.55rem 0.75rem;
   display: grid;
   place-items: center;
   position: relative;
   font-family: inherit;
   font-size: 0.92rem;
-  font-weight: 850;
+  font-weight: 750;
+  white-space: nowrap;
+  transform: none;
   transition: background 120ms ease, color 120ms ease;
+}
+
+.view-nav > label {
+  flex: 1 1 12rem;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0.45rem 0.75rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.view-nav > label select {
+  flex: 1;
+  min-width: 0;
 }
 
 .view-nav button:last-child {
@@ -381,6 +506,7 @@
 .view-nav button:hover {
   background: var(--surface-hover, var(--surface-sunken));
   color: var(--text-heading);
+  transform: none;
 }
 
 .view-nav button.is-selected {
@@ -441,7 +567,43 @@
 .plate__stats {
   display: flex;
   align-items: stretch;
+  flex-wrap: wrap;
   gap: 0;
+}
+
+@media (max-width: 720px) {
+  .plate {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .plate__identity {
+    /* flex-basis 18rem is a width on desktop and becomes a huge height once the
+     * plate stacks, which stretches the name away from the stats. */
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .plate__name {
+    font-size: 1.65rem;
+    line-height: 1.05;
+    min-height: 0;
+  }
+
+  .plate__stats {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .stat-cell {
+    border-left: 0;
+    padding: 0.35rem 0.2rem;
+  }
+
+  .stat-cell + .stat-cell {
+    border-left: 1px solid var(--border);
+  }
 }
 
 .stat-cell {
@@ -462,6 +624,13 @@
   font-size: 1.5rem;
   font-weight: 850;
   line-height: 1.1;
+}
+
+@media (max-width: 720px) {
+  .stat-cell__value {
+    font-size: 1.15rem;
+    white-space: nowrap;
+  }
 }
 
 .stat-cell__label {
@@ -578,21 +747,26 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 0.35rem 0.5rem;
+  flex-wrap: wrap;
 }
 
 .ability-card__abbr {
   font-family: var(--font-display);
   color: var(--accent);
-  font-size: 1.05rem;
+  font-size: 0.78rem;
   font-weight: 800;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  min-width: 0;
 }
 
 .ability-card__mod {
   color: var(--text-heading);
   font-size: 1.45rem;
   font-weight: 850;
+  margin-left: auto;
+  flex: none;
 }
 
 /* The score is the headline number on the card -- styled to sit above the modifier in visual
@@ -641,7 +815,9 @@
 
 .sub-nav button:hover {
   background: var(--surface-hover, var(--surface-sunken));
+  background-color: var(--surface-hover, var(--surface-sunken));
   color: var(--text-heading);
+  transform: none;
 }
 
 .sub-nav button.is-selected {
@@ -921,4 +1097,468 @@
 
 .r20-attack-row:last-child {
   border-bottom: none;
+}
+
+/* ---- App frame ---------------------------------------------------------- */
+
+.app-frame {
+  display: flex;
+  flex-direction: column;
+  min-height: 100svh;
+}
+
+.app-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.app-footer {
+  margin-top: auto;
+  padding: 1.4rem 1rem 1.6rem;
+  text-align: center;
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.boot {
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  font-size: 0.78rem;
+}
+
+.eyebrow {
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-size: 0.68rem;
+  font-weight: 750;
+  margin: 0;
+}
+
+/* ---- Pages -------------------------------------------------------------- */
+
+.page {
+  width: min(100%, 76rem);
+  margin: 0 auto;
+  padding: 1.1rem clamp(0.85rem, 3vw, 1.75rem) 2.5rem;
+  display: grid;
+  gap: 0.85rem;
+  min-width: 0;
+}
+
+.page > .btn,
+.page > button {
+  justify-self: start;
+}
+
+.sheet-page {
+  width: min(100%, 96rem);
+}
+
+.page-intro h1 {
+  margin: 0;
+}
+
+.lede {
+  color: var(--text-muted);
+  margin: 0.3rem 0 0;
+  max-width: 48rem;
+  line-height: 1.5;
+}
+
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.filter-bar > input {
+  flex: 1 1 14rem;
+  min-width: 0;
+  width: auto;
+}
+
+.split-pane {
+  display: grid;
+  grid-template-columns: minmax(15rem, 18.5rem) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+  min-width: 0;
+}
+
+.split-pane__list {
+  max-height: 70vh;
+  overflow: auto;
+}
+
+.duo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1rem;
+  min-width: 0;
+}
+
+@media (max-width: 800px) {
+  .split-pane,
+  .duo {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .split-pane__list {
+    max-height: 38vh;
+  }
+}
+
+.monster-abilities {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.35rem;
+  text-align: center;
+  margin: 0.75rem 0;
+  padding: 0.55rem 0.25rem;
+  border-block: 1px solid var(--border);
+}
+
+@media (max-width: 520px) {
+  .monster-abilities {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: 0.65rem;
+  }
+}
+
+.monster-list-btn {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 0.48rem 0.7rem;
+  border: none;
+  border-radius: 0;
+  border-bottom: 1px solid var(--border-faint);
+  background: transparent;
+  transform: none;
+}
+
+button.monster-list-btn:hover {
+  transform: none;
+  background: var(--surface-hover, var(--surface-sunken));
+  background-color: var(--surface-hover, var(--surface-sunken));
+}
+
+button.monster-list-btn.is-selected,
+button.monster-list-btn.is-selected:hover {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface-sunken));
+  background-color: color-mix(in srgb, var(--accent) 16%, var(--surface-sunken));
+  color: var(--text-heading);
+  transform: none;
+}
+
+/* ---- Auth --------------------------------------------------------------- */
+
+.auth-screen {
+  min-height: 100svh;
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(20rem, 30rem);
+}
+
+.auth-hero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 0.9rem;
+  padding: clamp(1.75rem, 6vw, 4.5rem);
+  background:
+    radial-gradient(ellipse at 18% 12%, rgba(226, 177, 90, 0.2), transparent 55%),
+    linear-gradient(165deg, color-mix(in srgb, var(--brand-gradient-end, var(--danger)) 42%, transparent), transparent 62%),
+    var(--surface);
+  border-right: 1px solid var(--border);
+}
+
+.auth-hero h1 {
+  margin: 0.2rem 0 0;
+  font-size: clamp(2.5rem, 5vw, 4.4rem);
+  line-height: 1.02;
+  max-width: 12ch;
+}
+
+.auth-hero .lede {
+  font-size: 1.08rem;
+  max-width: 34rem;
+}
+
+.auth-points {
+  list-style: none;
+  padding: 0;
+  margin: 0.35rem 0 0;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.auth-points li {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  color: var(--text-muted);
+}
+
+.auth-points li::before {
+  content: "";
+  width: 0.45rem;
+  height: 0.45rem;
+  margin-top: 0.45rem;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
+  flex: none;
+}
+
+.auth-card {
+  display: flex;
+  align-items: center;
+  padding: clamp(1.25rem, 4vw, 2.5rem);
+}
+
+.auth-panel {
+  width: min(100%, 26rem);
+  display: grid;
+  gap: 0.15rem;
+  background: color-mix(in srgb, var(--surface-raised) 94%, transparent);
+  border: 1px solid var(--border-strong);
+  border-radius: 1.15rem;
+  padding: 1.35rem 1.3rem 1.15rem;
+  box-shadow: var(--shadow-card);
+}
+
+.auth-panel h2 {
+  font-size: 1.85rem;
+  margin: 0 0 0.15rem;
+}
+
+.auth-panel form {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.auth-panel button[type="submit"] {
+  width: 100%;
+  justify-content: center;
+  margin-top: 0.55rem;
+  min-height: 2.6rem;
+}
+
+.auth-switch {
+  justify-self: start;
+  margin-top: 0.35rem;
+  background: transparent;
+  border: none;
+  color: var(--accent);
+  padding: 0.35rem 0;
+  font-weight: 700;
+}
+
+button.auth-switch:hover,
+button.auth-switch:focus-visible {
+  background: transparent;
+  background-color: transparent;
+  border-color: transparent;
+  transform: none;
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.auth-error {
+  color: var(--danger);
+  margin: 0.25rem 0;
+}
+
+@media (max-width: 860px) {
+  .auth-screen {
+    grid-template-columns: 1fr;
+  }
+
+  .auth-hero {
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+    justify-content: flex-start;
+    min-height: auto;
+    padding-bottom: 1.5rem;
+  }
+
+  .auth-hero h1 {
+    max-width: none;
+  }
+}
+
+/* ---- Wizard ------------------------------------------------------------- */
+
+.wizard-steps {
+  list-style: none;
+  display: flex;
+  gap: 0.4rem;
+  padding: 0;
+  margin: 0;
+  overflow-x: auto;
+}
+
+.wizard-steps li {
+  flex: none;
+}
+
+.wizard-steps button,
+.wizard-steps span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.32rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+  background: transparent;
+}
+
+.wizard-steps .is-current button,
+.wizard-steps .is-current span {
+  border-color: var(--accent);
+  color: var(--text-heading);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.wizard-steps .is-done button {
+  color: var(--text);
+  cursor: pointer;
+}
+
+.wizard-steps__n {
+  width: 1.15rem;
+  height: 1.15rem;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--text-heading);
+  font-size: 0.68rem;
+}
+
+.wizard label br {
+  display: none;
+}
+
+.wizard label {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.wizard label:has(> input[type="checkbox"]),
+.wizard label:has(> input[type="radio"]) {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.wizard p:has(> button) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  align-items: center;
+  margin-top: 0.85rem;
+}
+
+.wizard p:has(> button) button {
+  margin: 0;
+}
+
+.form-error {
+  color: var(--danger);
+  margin: 0.35rem 0 0;
+}
+
+/* ---- Sheet bits --------------------------------------------------------- */
+
+.ability-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.25rem, 1fr));
+  gap: 0.55rem;
+  margin-top: 0.7rem;
+}
+
+.skill-columns {
+  column-count: 2;
+  column-gap: 1.5rem;
+}
+
+@media (max-width: 640px) {
+  .skill-columns {
+    column-count: 1;
+  }
+}
+
+.item-legend {
+  margin: 0 0 0.45rem;
+  color: var(--text-dim);
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+}
+
+.item-row > input:not([type="checkbox"]) {
+  min-width: 4.5rem;
+}
+
+.item-row > input:not([type="number"]):not([type="checkbox"]) {
+  flex: 1 1 12rem;
+  min-width: min(100%, 12rem);
+}
+
+.sheet-toolbar {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 0.75rem;
+}
+
+.roll-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.roll-form input {
+  width: 100%;
+}
+
+.roll-form button {
+  margin-top: 0;
+}
+
+@media (max-width: 560px) {
+  .roll-form {
+    grid-template-columns: 1fr;
+  }
+}
+
+.empty-state {
+  display: grid;
+  justify-items: start;
+  gap: 0.55rem;
+  padding: 0.35rem 0 0.75rem;
+  color: var(--text-muted);
+}
+
+.banner-note {
+  background: var(--warning-bg);
+  color: var(--text);
+  padding: 0.6rem 0.9rem;
+  border-radius: calc(var(--radius) * 0.6);
+  border: 1px solid var(--border);
 }

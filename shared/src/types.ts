@@ -6,7 +6,7 @@ export const THEME_IDS = ["default", "ledger", "vellum", "graph", "console", "co
 export type ThemeId = (typeof THEME_IDS)[number];
 
 export const THEME_LABELS: Record<ThemeId, string> = {
-  default: "Default",
+  default: "Grimoire",
   ledger: "Ledger",
   vellum: "Vellum",
   graph: "Graph",
@@ -16,7 +16,7 @@ export const THEME_LABELS: Record<ThemeId, string> = {
 };
 
 export const THEME_DESCRIPTIONS: Record<ThemeId, string> = {
-  default: "The original look.",
+  default: "Candlelit ink, antique gold, and a carved display face.",
   ledger: "Ruled off-white paper, oxblood and ink blue.",
   vellum: "Aged warm parchment, umber and moss.",
   graph: "Blueprint white on a drafting grid.",

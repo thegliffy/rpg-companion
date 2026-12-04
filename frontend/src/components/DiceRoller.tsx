@@ -99,7 +99,7 @@ export function DiceRoller({ campaignId, role = "player" }: { campaignId: number
         )}
       </div>
 
-      <form onSubmit={handleRoll}>
+      <form className="roll-form" onSubmit={handleRoll}>
         <input
           placeholder="e.g. 2d6+3"
           value={formula}

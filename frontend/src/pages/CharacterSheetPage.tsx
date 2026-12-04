@@ -72,29 +72,26 @@ export function CharacterSheetPage({
   const showPrivateNotes = user?.id === character.ownerUserId || user?.role === "admin";
 
   return (
-    <div style={{ padding: "0 2rem 2rem" }}>
-      <div
-        className="no-print"
-        style={{ display: "flex", gap: "0.75rem", alignItems: "center", flexWrap: "wrap", marginBottom: "0.75rem" }}
-      >
-        <button type="button" onClick={onBack}>
+    <div className="page sheet-page">
+      <div className="no-print sheet-toolbar">
+        <button type="button" className="btn" onClick={onBack}>
           &larr; Back
         </button>
         {isDnd5e && (
-          <span style={{ display: "inline-flex", gap: "0.35rem", alignItems: "center" }}>
+          <span className="sub-nav" role="group" aria-label="Sheet presentation">
             <button
               type="button"
+              className={viewMode === "edit" ? "is-selected" : ""}
+              aria-pressed={viewMode === "edit"}
               onClick={() => chooseMode("edit")}
-              disabled={viewMode === "edit"}
-              style={{ fontWeight: viewMode === "edit" ? 700 : 400 }}
             >
               Edit
             </button>
             <button
               type="button"
+              className={viewMode === "sheet" ? "is-selected" : ""}
+              aria-pressed={viewMode === "sheet"}
               onClick={() => chooseMode("sheet")}
-              disabled={viewMode === "sheet"}
-              style={{ fontWeight: viewMode === "sheet" ? 700 : 400 }}
             >
               Sheet
             </button>
@@ -103,7 +100,7 @@ export function CharacterSheetPage({
       </div>
       {showPrivateNotes && <AiStudioPanel character={character} onBackstorySaved={setCharacter} />}
       {readOnly && viewMode === "edit" && (
-        <p className="no-print" style={{ background: "var(--warning-bg)", padding: "0.5rem 1rem", borderRadius: 6 }}>
+        <p className="no-print banner-note">
           This character is retired or deceased — read-only memorial view. Reactivate below to resume editing.
         </p>
       )}
