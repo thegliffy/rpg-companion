@@ -2,11 +2,11 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { RollDetail, RollDetailTerm } from "shared";
 import { d20KeepMode, equationChips, formatChipValue, rollBanner } from "shared";
 import type { RollGroupResult } from "./DiceRollContext";
+import { DiceBox } from "./DiceBox";
 import "./dice.css";
 
-const COMPACT_THRESHOLD = 4;
-const TUMBLE_MS = 780;
-const STAGGER_MS = 90;
+/** Above this many dice, polyhedra give way to a compact grid (a Meteor Swarm's 20d6). */
+const PHYSICAL_MAX = 12;
 
 function useReducedMotion(): boolean {
   const [reduce, setReduce] = useState(
@@ -21,142 +21,13 @@ function useReducedMotion(): boolean {
   return reduce;
 }
 
-function regularPolygonPoints(n: number, cx: number, cy: number, r: number, rotationDeg = -90): string {
-  const pts: string[] = [];
-  for (let i = 0; i < n; i++) {
-    const angle = ((rotationDeg + (360 / n) * i) * Math.PI) / 180;
-    pts.push(`${(cx + r * Math.cos(angle)).toFixed(1)},${(cy + r * Math.sin(angle)).toFixed(1)}`);
-  }
-  return pts.join(" ");
+function diceTerms(detail: RollDetail): Extract<RollDetailTerm, { kind: "dice" }>[] {
+  return detail.terms.filter((t): t is Extract<RollDetailTerm, { kind: "dice" }> => t.kind === "dice");
 }
 
-function diePolygonPoints(sides: number): string {
-  switch (sides) {
-    case 4:
-      return regularPolygonPoints(3, 50, 56, 48);
-    case 6:
-      return regularPolygonPoints(4, 50, 50, 46, -45);
-    case 8:
-      return regularPolygonPoints(8, 50, 50, 46);
-    case 10:
-      return regularPolygonPoints(10, 50, 50, 46);
-    case 12:
-      return regularPolygonPoints(12, 50, 50, 46);
-    case 20:
-      return "50,4 92,28 92,72 50,96 8,72 8,28";
-    default:
-      return regularPolygonPoints(10, 50, 50, 46);
-  }
-}
-
-function DieFace({
-  sides,
-  value,
-  kept = true,
-  size = 92,
-  spinning,
-  reveal,
-  delayMs,
-}: {
-  sides: number;
-  value: number;
-  kept?: boolean;
-  size?: number;
-  spinning: boolean;
-  reveal: boolean;
-  delayMs: number;
-}) {
-  const [shown, setShown] = useState(value);
-
-  useEffect(() => {
-    if (!spinning) {
-      setShown(value);
-      return;
-    }
-    let interval = 0;
-    const start = window.setTimeout(() => {
-      interval = window.setInterval(() => {
-        setShown(1 + Math.floor(Math.random() * sides));
-      }, 70);
-    }, delayMs);
-    const stop = window.setTimeout(() => {
-      window.clearInterval(interval);
-      setShown(value);
-    }, delayMs + TUMBLE_MS);
-    return () => {
-      window.clearTimeout(start);
-      window.clearTimeout(stop);
-      window.clearInterval(interval);
-    };
-  }, [spinning, value, sides, delayMs]);
-
-  const showKept = reveal ? kept : true;
-  const isNat20 = reveal && showKept && sides === 20 && value === 20;
-  const isNat1 = reveal && showKept && sides === 20 && value === 1;
-  const fill = !showKept ? "var(--surface-sunken)" : "var(--dice-face, var(--surface-raised))";
-  const stroke = !showKept
-    ? "var(--border)"
-    : isNat20
-      ? "var(--accent)"
-      : isNat1
-        ? "var(--danger)"
-        : "var(--dice-edge, var(--border-strong))";
-  const textColor = !showKept
-    ? "var(--text-dim)"
-    : isNat20
-      ? "var(--accent)"
-      : isNat1
-        ? "var(--danger)"
-        : "var(--dice-pip, var(--text-heading))";
-  const wrapClass = [
-    "die-wrap",
-    reveal && isNat20 ? "die-wrap--crit" : "",
-    reveal && isNat1 ? "die-wrap--fumble" : "",
-  ].filter(Boolean).join(" ");
-
+function CompactDiceGrid({ term }: { term: Extract<RollDetailTerm, { kind: "dice" }> }) {
   return (
-    <span className={wrapClass} style={spinning ? { animationDelay: `${delayMs}ms` } : undefined}>
-      <svg
-        width={size}
-        height={size}
-        viewBox="0 0 100 100"
-        role="img"
-        aria-label={
-          reveal
-            ? `d${sides} showing ${value}${kept ? "" : ", dropped"}`
-            : `d${sides} rolling`
-        }
-        className={["dice-die", spinning ? "dice-die--spin" : ""].filter(Boolean).join(" ")}
-        style={spinning ? { animationDelay: `${delayMs}ms` } : undefined}
-      >
-        <polygon points={diePolygonPoints(sides)} fill={fill} stroke={stroke} strokeWidth={3} strokeLinejoin="round" />
-        <text
-          x="50"
-          y="54"
-          textAnchor="middle"
-          dominantBaseline="central"
-          fontSize={sides >= 100 ? 22 : 32}
-          fontWeight="700"
-          fill={textColor}
-          fontFamily="var(--font-display), serif"
-        >
-          {shown}
-        </text>
-        {reveal && !kept && <line x1="18" y1="50" x2="82" y2="50" stroke={stroke} strokeWidth={3} />}
-      </svg>
-    </span>
-  );
-}
-
-function CompactDiceGrid({
-  term,
-  spinning,
-}: {
-  term: Extract<RollDetailTerm, { kind: "dice" }>;
-  spinning: boolean;
-}) {
-  return (
-    <div className={spinning ? "dice-compact dice-compact--spin" : "dice-compact"} aria-label={`${term.dice.length}d${term.sides}`}>
+    <div className="dice-compact" aria-label={`${term.dice.length}d${term.sides}`}>
       {term.dice.map((d, i) => (
         <span key={i} className={d.kept ? "dice-compact__pip" : "dice-compact__pip dice-compact__pip--dropped"}>
           {d.value}
@@ -166,45 +37,19 @@ function CompactDiceGrid({
   );
 }
 
-function diceTerms(detail: RollDetail): Extract<RollDetailTerm, { kind: "dice" }>[] {
-  return detail.terms.filter((t): t is Extract<RollDetailTerm, { kind: "dice" }> => t.kind === "dice");
-}
-
 function RollGroupCard({ group, onReroll }: { group: RollGroupResult; onReroll: () => void }) {
   const reduce = useReducedMotion();
   const { roll } = group;
   const detail = roll.detail;
-  const [settled, setSettled] = useState(reduce);
+  const terms = detail ? diceTerms(detail) : [];
+  const thrown = terms.flatMap((term) => term.dice.map((d) => ({ sides: term.sides, value: d.value, kept: d.kept })));
+  const physical = thrown.length > 0 && thrown.length <= PHYSICAL_MAX && thrown.every((d) => [4, 6, 8, 10, 12, 20].includes(d.sides));
+  const [settled, setSettled] = useState(reduce || !physical);
 
-  const faceBudget = detail
-    ? diceTerms(detail).reduce((n, term) => n + (term.dice.length > COMPACT_THRESHOLD ? 0 : term.dice.length), 0)
-    : 0;
-  const settleMs = reduce ? 0 : TUMBLE_MS + Math.min(Math.max(faceBudget - 1, 0), 4) * STAGGER_MS;
-
-  useEffect(() => {
-    if (reduce) {
-      setSettled(true);
-      return;
-    }
-    setSettled(false);
-    const t = window.setTimeout(() => setSettled(true), settleMs);
-    return () => window.clearTimeout(t);
-  }, [roll.id, reduce, settleMs]);
-
-  const spinning = !reduce && !settled;
   const banner = settled ? rollBanner(detail) : null;
   const mode = d20KeepMode(roll.formula);
   const chips = detail ? equationChips(detail) : [];
-
-  let stagger = 0;
-  function nextDelay(): number {
-    const delay = Math.min(stagger, 4) * STAGGER_MS;
-    stagger += 1;
-    return delay;
-  }
-
-  const d20 = detail ? diceTerms(detail).find((t) => t.sides === 20 && t.dice.length === 2) : undefined;
-  const contest = mode && d20 ? mode : null;
+  const contest = mode && terms.some((t) => t.sides === 20 && t.dice.length === 2) ? mode : null;
 
   return (
     <section className="dice-group" aria-label={group.label}>
@@ -239,59 +84,26 @@ function RollGroupCard({ group, onReroll }: { group: RollGroupResult; onReroll: 
               </p>
             )}
 
-            {contest && d20 && (
-              <>
-                <p className="contest-caption">
-                  {contest === "advantage" ? "Advantage — higher die counts" : "Disadvantage — lower die counts"}
-                </p>
-                <div className="contest-pair">
-                  {d20.dice.map((d, i) => (
-                    <div
-                      key={i}
-                      className={
-                        settled
-                          ? d.kept
-                            ? "contest-die contest-die--counts"
-                            : "contest-die contest-die--dropped"
-                          : "contest-die"
-                      }
-                    >
-                      <DieFace
-                        sides={20}
-                        value={d.value}
-                        kept={d.kept}
-                        size={104}
-                        spinning={spinning}
-                        reveal={settled}
-                        delayMs={nextDelay()}
-                      />
-                      <span className="contest-die__tag">{settled ? (d.kept ? "Counts" : "Dropped") : "…"}</span>
-                    </div>
-                  ))}
-                </div>
-              </>
+            {contest && (
+              <p className="contest-caption">
+                {contest === "advantage" ? "Advantage — higher die counts" : "Disadvantage — lower die counts"}
+              </p>
             )}
 
-            <div className="dice-row">
-              {diceTerms(detail).map((term, i) => {
-                if (contest && term === d20) return null;
-                if (term.dice.length > COMPACT_THRESHOLD) {
-                  return <CompactDiceGrid key={i} term={term} spinning={spinning} />;
-                }
-                return term.dice.map((d, j) => (
-                  <DieFace
-                    key={`${i}-${j}`}
-                    sides={term.sides}
-                    value={d.value}
-                    kept={d.kept}
-                    size={term.dice.length > 1 ? 72 : 96}
-                    spinning={spinning}
-                    reveal={settled}
-                    delayMs={nextDelay()}
-                  />
-                ));
-              })}
-            </div>
+            {physical ? (
+              <DiceBox
+                key={roll.id}
+                dice={thrown}
+                reduced={reduce}
+                onSettled={() => setSettled(true)}
+              />
+            ) : (
+              <div className="dice-row">
+                {terms.map((term, i) => (
+                  <CompactDiceGrid key={i} term={term} />
+                ))}
+              </div>
+            )}
           </div>
 
           <div className={settled ? "roll-equation" : "roll-equation roll-equation--pending"}>
