@@ -1,76 +1,532 @@
-.dice-die-tumble {
-  animation: dice-tumble 0.35s ease-out;
+/* Dice tray. The faces, the tumble, and the result line all read the same tokens as the
+ * rest of the grimoire, so a theme or a dice model still recolours them. */
+
+.dice-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: var(--overlay);
+  backdrop-filter: blur(5px);
 }
 
-/* Dice models (#162) -- the dice-set palette, same architecture as themes: components read these
- * tokens and never branch on the model. Default follows the theme; every named model is a pure
- * token block on data-dice-model (mirrored from DICE_MODEL_SWATCHES in shared -- keep in step). */
-:root {
-  --dice-face: var(--surface-sunken);
-  --dice-pip: var(--text);
-  --dice-edge: var(--text-dim);
+.dice-dialog {
+  width: min(40rem, 100%);
+  max-height: min(92svh, 48rem);
+  overflow: auto;
+  background:
+    radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 55%),
+    var(--surface-raised);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: 1.15rem;
+  box-shadow: var(--shadow-card);
+  padding: 1rem 1.05rem 1.15rem;
 }
 
-:root[data-dice-model="casino"] {
-  --dice-face: #f2efe6;
-  --dice-pip: #1c1a17;
-  --dice-edge: #b8b3a4;
+.dice-dialog__bar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
 }
 
-:root[data-dice-model="bone"] {
-  --dice-face: #e8e0cc;
-  --dice-pip: #6d3719;
-  --dice-edge: #c9bfa4;
+.dice-dialog h2 {
+  margin: 0;
+  font-size: 1.35rem;
+  letter-spacing: 0.02em;
 }
 
-:root[data-dice-model="bloodstone"] {
-  --dice-face: #7a2430;
-  --dice-pip: #f0e6d2;
-  --dice-edge: #a85462;
+.dice-dialog__close {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  width: 2rem;
+  height: 2rem;
+  border-radius: 999px;
+  padding: 0;
+  line-height: 1;
+  flex: none;
 }
 
-:root[data-dice-model="arcane"] {
-  --dice-face: #2e2450;
-  --dice-pip: #c9b6ff;
-  --dice-edge: #5747a0;
+.dice-waiting {
+  margin: 1.25rem 0 0.4rem;
+  text-align: center;
+  color: var(--text-muted);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font-size: 0.75rem;
 }
 
-:root[data-dice-model="jade"] {
-  --dice-face: #1f4d3a;
-  --dice-pip: #d6f0df;
-  --dice-edge: #3f7a5f;
+.dice-group {
+  margin-top: 0.85rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--border-faint);
 }
 
-:root[data-dice-model="brass"] {
-  --dice-face: #6b5320;
-  --dice-pip: #f5e3ae;
-  --dice-edge: #9c7c38;
+.dice-group__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
 }
 
-/* Depth: dice sit on the panel, not in it. One shared treatment so every model gets it. */
+.dice-group__label {
+  margin: 0;
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.dice-group__reroll {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: 999px;
+  padding: 0.15rem 0.65rem;
+  font-size: 0.75rem;
+}
+
+.dice-tray {
+  margin: 0.65rem 0 0.35rem;
+  padding: 0.85rem 0.6rem 0.7rem;
+  border-radius: 0.9rem;
+  background:
+    radial-gradient(ellipse at 50% 120%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 60%),
+    var(--surface-sunken);
+  box-shadow: inset 0 0 0 1px var(--border-faint), inset 0 10px 24px rgba(0, 0, 0, 0.18);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.dice-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 0.55rem;
+}
+
+.contest-caption {
+  margin: 0;
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.contest-pair {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 0.85rem;
+}
+
+.contest-die {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.contest-die__tag {
+  font-size: 0.68rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.contest-die--counts .contest-die__tag {
+  color: var(--accent);
+  font-weight: 750;
+}
+
+.contest-die--dropped {
+  opacity: 0.55;
+}
+
+.contest-die--dropped .dice-die {
+  transform: scale(0.86);
+}
+
+.die-wrap {
+  display: inline-flex;
+  perspective: 280px;
+}
+
 .dice-die {
-  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35));
+  display: block;
+  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.4));
+  transform-origin: 50% 60%;
 }
 
-@keyframes dice-tumble {
+.dice-die--spin {
+  animation: die-tumble 0.78s cubic-bezier(0.18, 0.7, 0.2, 1) both;
+}
+
+.die-wrap--crit .dice-die {
+  filter:
+    drop-shadow(0 0 10px color-mix(in srgb, var(--accent) 75%, transparent))
+    drop-shadow(0 3px 4px rgba(0, 0, 0, 0.4));
+}
+
+.die-wrap--fumble .dice-die {
+  filter:
+    drop-shadow(0 0 8px color-mix(in srgb, var(--danger) 70%, transparent))
+    drop-shadow(0 3px 4px rgba(0, 0, 0, 0.4));
+}
+
+@keyframes die-tumble {
   0% {
-    transform: rotate(-25deg) scale(0.6);
-    opacity: 0.3;
+    transform: translateY(-28px) rotateX(70deg) rotateZ(-32deg) scale(0.72);
+    opacity: 0.2;
   }
-  60% {
-    transform: rotate(8deg) scale(1.05);
+  38% {
+    transform: translateY(6px) rotateX(-18deg) rotateZ(16deg) scale(1.06);
     opacity: 1;
   }
+  62% {
+    transform: translateY(-6px) rotateX(10deg) rotateZ(-8deg) scale(0.98);
+  }
+  82% {
+    transform: translateY(2px) rotateX(-3deg) rotateZ(2deg) scale(1.02);
+  }
   100% {
-    transform: rotate(0deg) scale(1);
+    transform: translateY(0) rotateX(0) rotateZ(0) scale(1);
   }
 }
 
-/* The app has no other @keyframes/reduced-motion handling anywhere yet (#137) -- this sets the
-   convention: anyone who has asked their OS for reduced motion skips straight to the settled
-   result instead of the tumble. */
+.dice-compact {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.25rem;
+  max-width: 18rem;
+}
+
+.dice-compact__pip {
+  width: 1.7rem;
+  height: 1.7rem;
+  display: grid;
+  place-items: center;
+  border-radius: 0.3rem;
+  background: var(--dice-face, var(--surface-raised));
+  color: var(--dice-pip, var(--text));
+  border: 1px solid var(--dice-edge, var(--border));
+  font-size: 0.8rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.dice-compact__pip--dropped {
+  color: var(--text-dim);
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+
+.dice-compact--spin .dice-compact__pip {
+  animation: die-pop 0.45s ease-out both;
+}
+
+@keyframes die-pop {
+  0% { transform: translateY(-8px) scale(0.7); opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+
+.roll-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  width: min(100%, 26rem);
+  margin: 0;
+  padding: 0.55rem 0.75rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--border-strong);
+}
+
+.roll-banner--critical {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface-raised));
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  color: var(--text-heading);
+  animation: banner-in 0.45s ease-out both;
+}
+
+.roll-banner--fumble {
+  background: color-mix(in srgb, var(--danger) 14%, var(--surface-raised));
+  border-color: color-mix(in srgb, var(--danger) 50%, var(--border));
+  color: var(--text-heading);
+  animation: banner-in 0.45s ease-out both;
+}
+
+.roll-banner__mark {
+  font-family: var(--font-display);
+  font-size: 1.55rem;
+  line-height: 1;
+  min-width: 2rem;
+  text-align: center;
+}
+
+.roll-banner--critical .roll-banner__mark { color: var(--accent); }
+.roll-banner--fumble .roll-banner__mark { color: var(--danger); }
+
+.roll-banner strong {
+  display: block;
+  font-family: var(--font-display);
+  letter-spacing: 0.04em;
+  font-size: 1rem;
+}
+
+.roll-banner small {
+  color: var(--text-muted);
+}
+
+@keyframes banner-in {
+  0% { transform: scale(0.92); opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+
+.roll-equation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.35rem 0.45rem;
+  margin-top: 0.35rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.roll-equation__chip {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 2.4rem;
+}
+
+.roll-equation__chip b {
+  font-size: 1.05rem;
+  font-weight: 750;
+  color: var(--text-heading);
+}
+
+.roll-equation__chip span {
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.roll-equation__eq {
+  color: var(--text-dim);
+  font-size: 1.1rem;
+}
+
+.roll-equation__total {
+  font-family: var(--font-display);
+  font-size: 2rem;
+  line-height: 1;
+  color: var(--text-heading);
+  min-width: 2ch;
+  text-align: center;
+}
+
+.roll-equation--pending .roll-equation__total {
+  color: var(--text-dim);
+}
+
+.roll-plain {
+  margin: 0.45rem 0 0;
+  text-align: center;
+}
+
+.dice-actions {
+  margin-top: 0.85rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---- History (home, campaign, character overview) ---- */
+
+.roll-history-scroll {
+  max-height: min(28rem, 52vh);
+  overflow: auto;
+  margin-bottom: 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.35rem 0.7rem;
+  background: var(--surface-sunken);
+}
+
+.roll-history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.roll-history__empty {
+  margin: 0.4rem 0;
+  color: var(--text-dim);
+}
+
+.roll-history__item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.1rem 0.75rem;
+  padding: 0.55rem 0.1rem;
+  border-bottom: 1px solid var(--border-faint);
+  align-items: center;
+}
+
+.roll-history__item:last-child {
+  border-bottom: 0;
+}
+
+.roll-history__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.6rem;
+  align-items: baseline;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+}
+
+.roll-history__meta strong {
+  color: var(--text);
+}
+
+.roll-history__label {
+  font-family: var(--font-display);
+  color: var(--text-heading);
+  font-size: 0.98rem;
+}
+
+.roll-history__detail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  align-items: center;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.roll-history__faces {
+  display: inline-flex;
+  gap: 0.2rem;
+}
+
+.roll-history__face {
+  min-width: 1.35rem;
+  height: 1.35rem;
+  padding: 0 0.2rem;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 0.25rem;
+  border: 1px solid var(--border);
+  background: var(--dice-face, var(--surface-raised));
+  color: var(--dice-pip, var(--text-heading));
+  font-weight: 750;
+  font-size: 0.75rem;
+}
+
+.roll-history__face--dropped {
+  opacity: 0.5;
+  text-decoration: line-through;
+  color: var(--text-dim);
+}
+
+.roll-history__face--crit {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.roll-history__face--fumble {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.roll-history__flag {
+  font-size: 0.65rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  font-weight: 750;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+}
+
+.roll-history__flag--critical {
+  color: var(--accent-contrast);
+  background: var(--accent);
+}
+
+.roll-history__flag--fumble {
+  color: var(--accent-contrast);
+  background: var(--danger);
+}
+
+.roll-history__total {
+  grid-row: 1 / span 3;
+  grid-column: 2;
+  font-family: var(--font-display);
+  font-size: 1.55rem;
+  line-height: 1;
+  color: var(--text-heading);
+  align-self: center;
+}
+
+.roll-history__item--critical .roll-history__total { color: var(--accent); }
+.roll-history__item--fumble .roll-history__total { color: var(--danger); }
+
+.roll-history__flavor {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 0.82rem;
+}
+
+@media (max-width: 640px) {
+  .dice-overlay {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .dice-dialog {
+    width: 100%;
+    max-height: 92svh;
+    border-radius: 1.15rem 1.15rem 0 0;
+    padding-bottom: calc(1rem + env(safe-area-inset-bottom));
+  }
+
+  .roll-equation__total {
+    font-size: 1.7rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .dice-die-tumble {
+  .dice-die--spin,
+  .dice-compact--spin .dice-compact__pip,
+  .roll-banner--critical,
+  .roll-banner--fumble {
     animation: none;
   }
 }

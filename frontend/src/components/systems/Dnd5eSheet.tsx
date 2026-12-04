@@ -142,6 +142,7 @@ import { CompanionPanel } from "./CompanionPanel";
 import { InvocationPickerModal, INVOCATION_PREFIX } from "./InvocationPickerModal";
 import { CollapsibleSection } from "./CollapsibleSection";
 import { panel as box, card, cardRaised, badge } from "../../styles";
+import "./sheet-play.css";
 
 const numInput: React.CSSProperties = { width: "3.5rem", textAlign: "center" };
 
@@ -1260,11 +1261,18 @@ export function Dnd5eSheet({
     });
   }
 
+  const playSheet = sheet.uiVariant !== "roll20";
+  const hpRatio = (() => {
+    const { current, max } = hpNumbers();
+    if (max <= 0) return 0;
+    return Math.max(0, Math.min(1, current / max));
+  })();
+
   return (
     <div
+      className="dnd-sheet"
       style={
         {
-          maxWidth: 1100,
           margin: "0 auto",
           display: "flex",
           flexDirection: "column",
@@ -1372,6 +1380,10 @@ export function Dnd5eSheet({
               <span className="stat-cell__label">Speed</span>
             </div>
             <div className="stat-cell">
+              <span className="stat-cell__value">{formatModifier(pb)}</span>
+              <span className="stat-cell__label">Proficiency</span>
+            </div>
+            <div className="stat-cell">
               <span className="stat-cell__value">
                 {hpNumbers().current}/{hpNumbers().max}
               </span>
@@ -1379,7 +1391,7 @@ export function Dnd5eSheet({
             </div>
           </div>
         </div>
-        <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap", alignItems: "end" }}>
+        <div className="sheet-meta">
         <label>
           Class
           <br />
@@ -1554,7 +1566,7 @@ export function Dnd5eSheet({
           </button>
         ))}
         {!readOnly && (
-          <label style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: "0.4rem", fontSize: "0.8rem", color: "var(--text-muted)" }}>
+          <label className="sheet-layout-pick">
             Layout
             <select value={sheet.uiVariant} onChange={(e) => setUiVariant(e.target.value as Dnd5eSheetData["uiVariant"])} style={{ width: "10rem" }}>
               <option value="auto">Auto — {SHEET_LAYOUTS[sheetUi.layout].label}</option>
@@ -2048,124 +2060,230 @@ export function Dnd5eSheet({
       )}
       </>)}
 
-      {combatSub === "martial" && (<>
-      <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap", alignItems: "flex-start" }}>
-        {/* Ability scores as a wrapping grid so the six cards sit in one band instead of a tall rail. */}
-        <div style={{ ...cardRaised, flex: "1 1 100%" }}>
+      {(playSheet ? view === "combat" : combatSub === "martial") && (<>
+      <div className={playSheet ? "table-sheet" : "sheet-stack"}>
+        {playSheet && (
+          <section className="table-vitals" aria-label="Hit points and combat stats">
+            <div className="table-vitals__hp">
+              <div className="table-vitals__hp-read">
+                <span className="table-vitals__kicker">Hit points</span>
+                <span className="table-vitals__hp-nums">
+                  <input
+                    type="number"
+                    aria-label="Current HP"
+                    value={hpCurrent}
+                    onChange={(e) => setHpCurrent(e.target.value)}
+                  />
+                  <span className="table-vitals__slash">/</span>
+                  <input
+                    type="number"
+                    aria-label="Max HP"
+                    value={hpMax}
+                    onChange={(e) => setHpMax(e.target.value)}
+                  />
+                </span>
+                {sheet.tempHp > 0 && <span className="table-vitals__temp">+{sheet.tempHp} temp</span>}
+              </div>
+              <div
+                className={`hp-meter${hpRatio <= 0.25 ? " is-critical" : hpRatio <= 0.5 ? " is-low" : ""}`}
+                aria-hidden="true"
+              >
+                <span style={{ width: `${Math.round(hpRatio * 100)}%` }} />
+              </div>
+              {!readOnly && (
+                <div className="table-vitals__hp-actions">
+                  <input
+                    type="number"
+                    min={0}
+                    className="table-vitals__amount"
+                    value={hpAmount}
+                    onChange={(e) => setHpAmount(e.target.value)}
+                    placeholder="Amount"
+                    aria-label="Damage or healing"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") takeDamage();
+                    }}
+                  />
+                  <button type="button" onClick={takeDamage} disabled={hpAmount === "" || Number(hpAmount) <= 0}>
+                    Damage
+                  </button>
+                  <button type="button" onClick={heal} disabled={hpAmount === "" || Number(hpAmount) <= 0}>
+                    Heal
+                  </button>
+                  <label className="table-vitals__crit" title="A critical hit at 0 HP costs two death save failures">
+                    <input type="checkbox" checked={hpWasCrit} onChange={(e) => setHpWasCrit(e.target.checked)} />
+                    Crit
+                  </label>
+                </div>
+              )}
+              {hpMessage && <p className="table-vitals__note">{hpMessage}</p>}
+              {(hpCurrent === "0" || sheet.deathSaveSuccesses > 0 || sheet.deathSaveFailures > 0 || deathSaveMessage) && (
+                <div className="table-vitals__death">
+                  <span>Death saves {sheet.deathSaveSuccesses} / {sheet.deathSaveFailures}</span>
+                  {hpCurrent === "0" && sheet.deathSaveSuccesses < 3 && sheet.deathSaveFailures < 3 && (
+                    <button type="button" onClick={rollDeathSave} disabled={deathSaveBusy}>
+                      Roll death save
+                    </button>
+                  )}
+                  {sheet.deathSaveSuccesses >= 3 && <strong style={{ color: "var(--success)" }}>Stabilized</strong>}
+                  {sheet.deathSaveFailures >= 3 && (
+                    <span style={{ color: "var(--danger)" }}>
+                      <strong>Dead.</strong>{" "}
+                      <button type="button" onClick={() => setStatus("dead")}>Mark as dead</button>
+                    </span>
+                  )}
+                  {deathSaveMessage && <span>{deathSaveMessage}</span>}
+                </div>
+              )}
+            </div>
+            <div className="table-vitals__stats">
+              <div className="vital" title={acBreakdownText(sheet) ?? undefined}>
+                <span className="vital__value">{effectiveAC(sheet)}</span>
+                <span className="vital__label">Armor</span>
+              </div>
+              <button
+                type="button"
+                className="vital"
+                title="Dexterity plus initiative bonuses — click to roll"
+                onClick={() => rollCheck("initiative", initiativeBonus(sheet), "Initiative")}
+              >
+                <span className="vital__value">{formatModifier(initiativeBonus(sheet))}</span>
+                <span className="vital__label">Initiative</span>
+              </button>
+              <div className="vital">
+                <span className="vital__value">{effectiveSpeed(sheet)}</span>
+                <span className="vital__label">Speed</span>
+              </div>
+              <div className="vital">
+                <span className="vital__value">{formatModifier(pb)}</span>
+                <span className="vital__label">Proficiency</span>
+              </div>
+              <div className="vital">
+                <span className="vital__value">{passiveScore(sheet, "perception")}</span>
+                <span className="vital__label">Passive Perc.</span>
+              </div>
+            </div>
+          </section>
+        )}
+        {playSheet && !readOnly && (
+          <div className="table-rollmode">
+            <RollModeSelect value={rollMode} onChange={setRollMode} label="Next check or save:" />
+            <p className="table-hint">Tap a modifier or a skill to roll. Advantage applies to that next roll, then clears.</p>
+          </div>
+        )}
+        <section className="table-abilities" style={cardRaised}>
           <h3 style={{ margin: 0 }}>Abilities</h3>
-          <div className="ability-grid">
+          <div className="ability-stack">
           {(() => {
             const grantedSaveAbilities = effectSaveProficiencies(sheet);
             return DND5E_ABILITIES.map((a) => {
               const eqBonus = equippedAbilityBonus(sheet, a);
               const manuallyChecked = sheet.saveProficiencies.includes(a);
               const effectGranted = grantedSaveAbilities.includes(a);
+              const mod = abilityModifier(effectiveAbilityScore(sheet, a));
               return (
-                <div key={a} className="ability-card">
-                  <div className="ability-card__top">
-                    <span className="ability-card__abbr">{DND5E_ABILITY_NAMES[a]}</span>
-                    <strong className="ability-card__mod">
-                      {formatModifier(abilityModifier(effectiveAbilityScore(sheet, a)))}
-                    </strong>
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", marginTop: "0.3rem" }}>
+                <div key={a} className="ability-line">
+                  <span className="ability-line__name">{DND5E_ABILITY_NAMES[a]}</span>
+                  <button
+                    type="button"
+                    className="ability-line__mod"
+                    title="Click to roll an ability check"
+                    onClick={() => rollCheck(`ability-${a}`, mod, `${DND5E_ABILITY_NAMES[a]} check`)}
+                  >
+                    {formatModifier(mod)}
+                  </button>
+                  <span className="ability-line__scorebox">
                     <input
                       type="number"
                       min={1}
                       max={30}
                       value={sheet.abilities[a]}
                       onChange={(e) => setAbility(a, e.target.value)}
-                      className="ability-card__score"
+                      className="ability-line__score"
+                      aria-label={`${DND5E_ABILITY_NAMES[a]} score`}
                     />
                     {eqBonus !== 0 && (
-                      <small style={{ color: "var(--text-muted)" }} title="Bonus from equipped items">
-                        ({formatModifier(eqBonus)} eq)
+                      <small className="ability-line__eq" title="Bonus from equipped items">
+                        {formatModifier(eqBonus)} eq
                       </small>
                     )}
-                  </div>
-                  <div className="ability-card__save" style={{ display: "flex", alignItems: "center", gap: "0.4rem", marginTop: "0.35rem" }}>
+                  </span>
+                  <span className="ability-line__save">
                     <input
                       type="checkbox"
                       checked={manuallyChecked || effectGranted}
                       disabled={effectGranted && !manuallyChecked}
                       onChange={() => toggleSaveProf(a)}
-                      title={effectGranted && !manuallyChecked ? "Granted by a feat/feature (e.g. Resilient)" : undefined}
+                      title={effectGranted && !manuallyChecked ? "Granted by a feat/feature (e.g. Resilient)" : "Saving throw proficiency"}
+                      aria-label={`${DND5E_ABILITY_NAMES[a]} save proficiency`}
                     />
-                    <span
-                      style={{ cursor: "pointer", textDecoration: "underline dotted", color: "var(--text-muted)" }}
-                      title="Click to roll"
+                    <button
+                      type="button"
+                      className="ability-line__savebtn"
+                      title="Click to roll a saving throw"
                       onClick={() => rollCheck(`save-${a}`, saveBonus(sheet, a), `${DND5E_ABILITY_NAMES[a]} save`, activeEffectSaveDice(sheet))}
                     >
                       Save {formatModifier(saveBonus(sheet, a))}
-                      {effectGranted && !manuallyChecked && (
-                        <small title="Granted by a feat/feature (e.g. Resilient)"> (granted)</small>
-                      )}
-                    </span>
-                  </div>
-                  {rollResults[`save-${a}`] && (
-                    <div style={{ marginTop: "0.2rem" }}>
-                      <small style={{ color: "var(--text-muted)" }}>{rollResults[`save-${a}`]}</small>
-                    </div>
-                  )}
+                      {effectGranted && !manuallyChecked ? " *" : ""}
+                    </button>
+                  </span>
+                  {rollResults[`save-${a}`] && <small className="ability-line__result">{rollResults[`save-${a}`]}</small>}
+                  {rollResults[`ability-${a}`] && <small className="ability-line__result">{rollResults[`ability-${a}`]}</small>}
                 </div>
               );
             });
           })()}
           </div>
-        </div>
+        </section>
 
-        {/* Skills, grouped by parent ability */}
-        <div className="skill-panel" style={{ ...box, flex: "1 1 100%" }}>
+        <section className="table-skills" style={box}>
           <h3>Skills</h3>
-          <div className="skill-columns">
+          <div className="skill-stack">
             {(() => {
               const grantedSkillIds = effectSkillProficiencies(sheet);
               return DND5E_ABILITIES.map((a) => {
                 const skillsForAbility = DND5E_SKILLS.filter((s) => s.ability === a);
                 if (skillsForAbility.length === 0) return null;
                 return (
-                  <div key={a} style={{ breakInside: "avoid", marginBottom: "0.6rem" }}>
-                    <div style={{ fontWeight: "bold", fontSize: "0.85rem", color: "var(--text-muted)" }}>
-                      {DND5E_ABILITY_NAMES[a]}
-                    </div>
+                  <div key={a} className="skill-group">
+                    <div className="skill-group__name">{DND5E_ABILITY_NAMES[a]}</div>
                     {skillsForAbility.map((s) => {
                       const manuallyChecked = sheet.skillProficiencies.includes(s.id);
                       const effectGranted = grantedSkillIds.includes(s.id);
+                      const proficient = manuallyChecked || effectGranted;
+                      const bonus = skillBonus(sheet, s.id);
                       return (
                         <div key={s.id}>
-                          <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                          <div className="skill-line">
                             <input
                               type="checkbox"
-                              checked={manuallyChecked || effectGranted}
+                              checked={proficient}
                               disabled={effectGranted && !manuallyChecked}
                               onChange={() => toggleSkillProf(s.id)}
-                              title={effectGranted && !manuallyChecked ? "Granted by a feat/feature/invocation" : undefined}
+                              title={effectGranted && !manuallyChecked ? "Granted by a feat/feature/invocation" : `${s.name} proficiency`}
+                              aria-label={`${s.name} proficiency`}
                             />
-                            <span
-                              style={{ flex: 1, cursor: "pointer", textDecoration: "underline dotted" }}
+                            <button
+                              type="button"
+                              className={proficient ? "skill-line__name is-proficient" : "skill-line__name"}
                               title="Click to roll"
-                              onClick={() => rollCheck(`skill-${s.id}`, skillBonus(sheet, s.id), `${s.name} check`)}
+                              onClick={() => rollCheck(`skill-${s.id}`, bonus, `${s.name} check`)}
                             >
                               {s.name}
-                              {effectGranted && !manuallyChecked && (
-                                <small style={{ color: "var(--text-muted)" }} title="Granted by a feat/feature/invocation">
-                                  {" "}
-                                  (granted)
-                                </small>
-                              )}
-                              {s.id === "stealth" && hasArmorStealthDisadvantage(sheet) && (
-                                <small style={{ color: "var(--danger)" }} title="Equipped armor imposes Stealth disadvantage">
-                                  {" "}
-                                  (disadv.)
-                                </small>
-                              )}
-                            </span>
-                            <strong>{formatModifier(skillBonus(sheet, s.id))}</strong>
+                              {effectGranted && !manuallyChecked ? " *" : ""}
+                              {s.id === "stealth" && hasArmorStealthDisadvantage(sheet) ? " (disadv.)" : ""}
+                            </button>
+                            <button
+                              type="button"
+                              className={proficient ? "skill-line__bonus is-proficient" : "skill-line__bonus"}
+                              title="Click to roll"
+                              onClick={() => rollCheck(`skill-${s.id}`, bonus, `${s.name} check`)}
+                            >
+                              {formatModifier(bonus)}
+                            </button>
                           </div>
                           {rollResults[`skill-${s.id}`] && (
-                            <div style={{ marginLeft: "1.7rem" }}>
-                              <small style={{ color: "var(--text-muted)" }}>{rollResults[`skill-${s.id}`]}</small>
-                            </div>
+                            <div className="skill-line__result">{rollResults[`skill-${s.id}`]}</div>
                           )}
                         </div>
                       );
@@ -2175,20 +2293,15 @@ export function Dnd5eSheet({
               });
             })()}
           </div>
-          <hr />
-          <div style={{ fontSize: "0.9rem" }}>
-            <div>
-              Passive Perception: <strong>{passiveScore(sheet, "perception")}</strong>
-            </div>
-            <div>
-              Passive Investigation: <strong>{passiveScore(sheet, "investigation")}</strong>
-            </div>
-            <div>
-              Passive Insight: <strong>{passiveScore(sheet, "insight")}</strong>
-            </div>
+          <div className="passive-row">
+            <span>Passive Perception <strong>{passiveScore(sheet, "perception")}</strong></span>
+            <span>Investigation <strong>{passiveScore(sheet, "investigation")}</strong></span>
+            <span>Insight <strong>{passiveScore(sheet, "insight")}</strong></span>
           </div>
-        </div>
+        </section>
 
+        <div className="table-follow">
+        {(!playSheet || combatSub === "martial") && (<>
         {/* Martial features */}
         {(martialLines.length > 0 || martialPools.length > 0) && (
           <div style={{ ...box, flex: "0 0 auto" }}>
@@ -2244,7 +2357,7 @@ export function Dnd5eSheet({
         {/* Combat */}
         <div style={{ ...box, flex: "0 0 auto" }}>
           <h3>Combat</h3>
-          {!readOnly && (
+          {!playSheet && !readOnly && (
             <div style={{ marginBottom: "0.4rem" }}>
               {/* Applies to the next check/save/death save rolled from this sheet, then resets.
                   Attack and spell surfaces carry their own selector (#176). */}
@@ -2499,19 +2612,19 @@ export function Dnd5eSheet({
               )}
             </div>
           )}
-          {hpCurrent === "0" && sheet.deathSaveSuccesses < 3 && sheet.deathSaveFailures < 3 && (
+          {!playSheet && hpCurrent === "0" && sheet.deathSaveSuccesses < 3 && sheet.deathSaveFailures < 3 && (
             <div style={{ marginTop: "0.5rem" }}>
               <button type="button" onClick={rollDeathSave} disabled={deathSaveBusy}>
                 Roll death save
               </button>
             </div>
           )}
-          {sheet.deathSaveSuccesses >= 3 && (
+          {!playSheet && sheet.deathSaveSuccesses >= 3 && (
             <div style={{ marginTop: "0.5rem", color: "var(--success)" }}>
               <strong>Stabilized.</strong>
             </div>
           )}
-          {sheet.deathSaveFailures >= 3 && (
+          {!playSheet && sheet.deathSaveFailures >= 3 && (
             <div style={{ marginTop: "0.5rem", color: "var(--danger)" }}>
               <strong>Character has died.</strong>{" "}
               <button type="button" onClick={() => setStatus("dead")}>
@@ -2519,12 +2632,13 @@ export function Dnd5eSheet({
               </button>
             </div>
           )}
-          {deathSaveMessage && (
+          {!playSheet && deathSaveMessage && (
             <div style={{ marginTop: "0.3rem" }}>
               <small>{deathSaveMessage}</small>
             </div>
           )}
         </div>
+        </>)}
 
         {/* Concentration -- only rendered while actually concentrating, so it stays out of the
             way for characters who never cast one. */}
@@ -2710,6 +2824,7 @@ export function Dnd5eSheet({
           </div>
           {restMessage && <p style={{ fontSize: "0.85rem", color: "var(--text-muted)", maxWidth: "16rem" }}>{restMessage}</p>}
         </div>
+      </div>
       </div>
 
       </>)}

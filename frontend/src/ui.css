@@ -944,6 +944,17 @@ button.brand-home:hover {
   }
 }
 
+@media (max-width: 720px) {
+  .r20-ability-grid,
+  .r20-save-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .r20-save-grid {
+    border-top: 1px solid var(--border-strong);
+  }
+}
+
 /* A flat bordered panel with a small-caps header — the Roll20 "section" look. */
 .r20-panel {
   border: 1px solid var(--border-strong);

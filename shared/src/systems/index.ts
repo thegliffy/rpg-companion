@@ -25,6 +25,7 @@ export * from "./srd-familiars.js";
 export * from "./srd-invocations.js";
 export * from "./custom-content.js";
 export * from "./crit.js";
+export * from "./roll-present.js";
 
 // The plugin contract. Without an explicit type here, each system's Zod schema widens to its
 // own concrete ZodType and `SYSTEMS[id].schema` collapses to `any` at every consumer (the
