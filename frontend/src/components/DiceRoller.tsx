@@ -4,6 +4,8 @@ import * as diceApi from "../api/dice";
 import * as campaignsApi from "../api/campaigns";
 import { useCampaignRoom, useSocketEvent } from "../socket/useSocketEvent";
 import { useDiceRoll } from "../dice/DiceRollContext";
+import { RollHistory } from "../dice/RollHistory";
+import "../dice/dice.css";
 import { cardRaised } from "../styles";
 
 export function DiceRoller({ campaignId, role = "player" }: { campaignId: number | null; role?: "dm" | "player" }) {
@@ -68,35 +70,8 @@ export function DiceRoller({ campaignId, role = "player" }: { campaignId: number
       <h2 style={{ marginTop: 0 }}>Dice Roller</h2>
       {error && <p style={{ color: "var(--danger)" }}>{error}</p>}
 
-      <div
-        ref={historyRef}
-        style={{
-          height: 240,
-          overflowY: "auto",
-          marginBottom: "0.5rem",
-          border: "1px solid var(--border)",
-          borderRadius: "var(--radius)",
-          padding: "0.5rem",
-          background: "var(--surface-sunken)",
-        }}
-      >
-        {oldestFirst.length === 0 ? (
-          <p style={{ color: "var(--text-dim)", margin: 0 }}>No rolls yet.</p>
-        ) : (
-          <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
-            {oldestFirst.map((r) => (
-              <li key={r.id}>
-                <strong>{r.username}</strong>
-                {r.label && <> ({r.label})</>}: {r.breakdown}
-                {r.flavor && (
-                  <em style={{ display: "block", color: "var(--text-dim)", marginLeft: "1rem" }}>
-                    {r.flavor}
-                  </em>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
+      <div ref={historyRef} className="roll-history-scroll">
+        <RollHistory rolls={oldestFirst} />
       </div>
 
       <form className="roll-form" onSubmit={handleRoll}>

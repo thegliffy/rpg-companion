@@ -1,0 +1,543 @@
+/* Table layout for the interactive 5e sheet.
+ * The numbers still come from the shared helpers; this file only places them. */
+
+.dnd-sheet {
+  width: 100%;
+  max-width: 100%;
+}
+
+.dnd-sheet .plate__stats {
+  flex-wrap: wrap;
+}
+
+.dnd-sheet .sheet-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11.5rem, 1fr));
+  gap: 0.45rem 0.75rem;
+  align-items: end;
+}
+
+.dnd-sheet .sheet-meta > label {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  min-width: 0;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.dnd-sheet .sheet-meta > label br {
+  display: none;
+}
+
+.dnd-sheet .sheet-meta input,
+.dnd-sheet .sheet-meta select {
+  width: 100%;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 0.95rem;
+}
+
+.sheet-layout-pick {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.sheet-layout-pick select {
+  width: auto;
+}
+
+/* ---- Combat table ---- */
+
+.table-sheet {
+  display: grid;
+  grid-template-columns: minmax(17.5rem, 0.92fr) minmax(0, 1.15fr);
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.sheet-stack {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: flex-start;
+}
+
+.sheet-stack > .table-abilities,
+.sheet-stack > .table-skills,
+.sheet-stack > .table-follow,
+.sheet-stack > .table-vitals,
+.sheet-stack > .table-rollmode {
+  flex: 1 1 100%;
+}
+
+.table-vitals {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(16rem, 1fr);
+  gap: 0.75rem 1rem;
+  align-items: center;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--surface-raised) 94%, var(--surface));
+  box-shadow: var(--shadow-card);
+}
+
+.table-vitals__hp {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.table-vitals__hp-read {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.45rem 0.7rem;
+}
+
+.table-vitals__kicker,
+.vital__label {
+  font-size: 0.62rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  font-weight: 750;
+}
+
+.table-vitals__hp-nums {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.3rem;
+}
+
+.table-vitals__hp-nums input[type="number"] {
+  width: 4.2rem;
+  min-width: 0;
+  text-align: center;
+  font-family: var(--font-display);
+  font-size: 1.55rem;
+  font-weight: 700;
+  padding: 0.1rem 0.25rem;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+}
+
+.table-vitals__slash {
+  color: var(--text-dim);
+  font-size: 1.2rem;
+}
+
+.table-vitals__temp {
+  color: var(--success);
+  font-weight: 750;
+}
+
+.table-vitals__hp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.table-vitals__amount {
+  width: 5rem;
+  min-width: 0 !important;
+}
+
+.table-vitals__crit {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  margin: 0;
+}
+
+.table-vitals__note,
+.table-vitals__death {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.table-vitals__death {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.75rem;
+  align-items: center;
+}
+
+.hp-meter {
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.hp-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--success);
+}
+
+.hp-meter.is-low > span {
+  background: var(--warning);
+}
+
+.hp-meter.is-critical > span {
+  background: var(--danger);
+}
+
+.table-vitals__stats {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.35rem;
+}
+
+.vital {
+  display: grid;
+  justify-items: center;
+  gap: 0.1rem;
+  padding: 0.35rem 0.2rem;
+  border-radius: 0.7rem;
+  background: var(--surface-soft, var(--surface-sunken));
+  border: 1px solid var(--border);
+  color: inherit;
+  font: inherit;
+  min-width: 0;
+}
+
+button.vital {
+  cursor: pointer;
+  border-radius: 0.7rem;
+  padding: 0.35rem 0.2rem;
+}
+
+button.vital:hover:not(:disabled) {
+  transform: none;
+  border-color: var(--accent);
+}
+
+.vital__value {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  line-height: 1.1;
+  color: var(--text-heading);
+  font-weight: 700;
+}
+
+.table-rollmode {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+}
+
+.table-hint {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 0.75rem;
+}
+
+.table-abilities h3,
+.table-skills h3,
+.table-follow h3 {
+  margin: 0 0 0.4rem;
+  font-size: 0.78rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.table-abilities .ability-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.ability-line {
+  display: grid;
+  grid-template-columns: minmax(4.6rem, 1fr) 3.3rem 3.4rem minmax(6.2rem, auto);
+  grid-template-areas: "name mod score save";
+  gap: 0.25rem 0.4rem;
+  align-items: center;
+  padding: 0.28rem 0.5rem 0.28rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--surface-raised) 90%, transparent);
+}
+
+.ability-line__name {
+  grid-area: name;
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-weight: 750;
+  color: var(--text-heading);
+}
+
+.ability-line__mod {
+  grid-area: mod;
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: var(--text-heading);
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface-sunken));
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+  border-radius: 999px;
+  padding: 0.15rem 0.2rem;
+  min-height: 2.35rem;
+  line-height: 1;
+}
+
+button.ability-line__mod:hover:not(:disabled) {
+  transform: none;
+  border-color: var(--accent);
+}
+
+.ability-line__scorebox {
+  grid-area: score;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+}
+
+.ability-line input.ability-line__score {
+  width: 3.2rem;
+  min-width: 0;
+  text-align: center;
+  font-weight: 750;
+  padding: 0.15rem 0.2rem;
+}
+
+.ability-line__eq {
+  font-size: 0.65rem;
+  color: var(--text-dim);
+}
+
+.ability-line__save {
+  grid-area: save;
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  justify-content: flex-end;
+}
+
+.ability-line__save button {
+  background: transparent;
+  border: none;
+  color: var(--text);
+  padding: 0.2rem 0.15rem;
+  border-radius: 0.4rem;
+  font-weight: 750;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.15em;
+}
+
+button.ability-line__savebtn:hover:not(:disabled) {
+  transform: none;
+  background: transparent;
+  color: var(--accent);
+}
+
+.ability-line__result {
+  grid-column: 1 / -1;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.skill-stack {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.05rem;
+}
+
+.skill-group__name {
+  margin: 0.45rem 0 0.1rem;
+  font-size: 0.68rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  font-weight: 750;
+}
+
+.skill-line {
+  display: grid;
+  grid-template-columns: 1.15rem minmax(0, 1fr) 3rem;
+  gap: 0.3rem;
+  align-items: center;
+  min-height: 2rem;
+}
+
+.skill-line__name {
+  background: none;
+  border: none;
+  padding: 0.15rem 0;
+  text-align: left;
+  color: var(--text);
+  font-weight: 500;
+  border-radius: 0.3rem;
+  min-width: 0;
+}
+
+.skill-line__name.is-proficient {
+  font-weight: 750;
+  color: var(--text-heading);
+}
+
+button.skill-line__name:hover:not(:disabled) {
+  transform: none;
+  background: transparent;
+  color: var(--accent);
+}
+
+.skill-line__bonus {
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  text-align: right;
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  border-radius: 0.45rem;
+  padding: 0.12rem 0.25rem;
+  color: var(--text-heading);
+  min-height: 1.8rem;
+}
+
+.skill-line__bonus.is-proficient {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  color: var(--accent);
+}
+
+button.skill-line__bonus:hover:not(:disabled) {
+  transform: none;
+}
+
+.skill-line__result {
+  grid-column: 1 / -1;
+  margin: 0 0 0.15rem 1.4rem;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.passive-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.9rem;
+  margin-top: 0.55rem;
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--border-faint);
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.passive-row strong {
+  color: var(--text-heading);
+}
+
+.table-follow {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.dnd-sheet .sheet-section h3 {
+  letter-spacing: 0.06em;
+}
+
+@media (min-width: 1100px) {
+  .table-skills .skill-stack {
+    grid-template-columns: 1fr 1fr;
+    column-gap: 1.1rem;
+  }
+
+  .table-skills .skill-group {
+    break-inside: avoid;
+  }
+}
+
+@media (max-width: 860px) {
+  .table-sheet {
+    grid-template-columns: 1fr;
+  }
+
+  .table-vitals {
+    grid-template-columns: 1fr;
+  }
+
+  .table-vitals__stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 420px) {
+  .ability-line {
+    grid-template-columns: 1fr 3.1rem 3.2rem;
+    grid-template-areas:
+      "name mod score"
+      "save save save";
+  }
+
+  .ability-line__save {
+    justify-content: flex-start;
+  }
+
+  .table-vitals__stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .dnd-sheet .plate {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .dnd-sheet .plate__identity {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .dnd-sheet .plate__stats {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    width: 100%;
+    flex: none;
+  }
+
+  .dnd-sheet .stat-cell {
+    padding: 0.15rem 0.2rem;
+  }
+
+  .dnd-sheet .stat-cell__value,
+  .dnd-sheet .stat-cell__badge {
+    font-size: 1rem;
+  }
+
+  .dnd-sheet .view-nav {
+    position: static;
+  }
+
+  .sheet-layout-pick {
+    margin-left: 0;
+    flex: 1 1 100%;
+    padding: 0.35rem 0.6rem 0.5rem;
+  }
+}

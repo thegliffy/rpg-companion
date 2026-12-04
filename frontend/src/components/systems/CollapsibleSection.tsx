@@ -89,7 +89,7 @@ export function CollapsibleSection({
   }
 
   return (
-    <div style={style}>
+    <div className="sheet-section" style={style}>
       <div
         style={{
           display: "flex",
