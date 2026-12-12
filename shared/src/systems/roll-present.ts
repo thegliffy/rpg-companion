@@ -72,3 +72,26 @@ export function formatChipValue(value: number, first: boolean): string {
 export function equationTotal(chips: EquationChip[]): number {
   return chips.reduce((sum, chip) => sum + chip.value, 0);
 }
+
+export interface RollFace {
+  sides: number;
+  value: number;
+  kept: boolean;
+}
+
+/**
+ * Every physical die, in formula order. Dropped faces stay in the list: the
+ * tray and the history both draw from this, so the first d20 of a 2-attack
+ * roll is not discarded in favour of a later one.
+ */
+export function rollFaces(detail: RollDetail | null): RollFace[] {
+  if (!detail) return [];
+  const faces: RollFace[] = [];
+  for (const term of detail.terms) {
+    if (term.kind !== "dice") continue;
+    for (const die of term.dice) {
+      faces.push({ sides: term.sides, value: die.value, kept: die.kept });
+    }
+  }
+  return faces;
+}

@@ -1,5 +1,5 @@
 import type { DiceRoll } from "shared";
-import { d20KeepMode, equationChips, formatChipValue, rollBanner } from "shared";
+import { d20KeepMode, equationChips, formatChipValue, rollBanner, rollFaces } from "shared";
 
 function rollTime(iso: string): string {
   const d = new Date(iso);
@@ -26,7 +26,7 @@ export function RollHistory({ rolls }: { rolls: DiceRoll[] }) {
         const banner = rollBanner(roll.detail);
         const chips = roll.detail ? equationChips(roll.detail) : null;
         const mode = modeLabel(roll.formula);
-        const faces = roll.detail?.terms.filter((t) => t.kind === "dice").flatMap((t) => t.dice.map((d) => ({ ...d, sides: t.sides }))) ?? [];
+        const faces = rollFaces(roll.detail);
         return (
           <li key={roll.id} className={banner ? `roll-history__item roll-history__item--${banner}` : "roll-history__item"}>
             <div className="roll-history__meta">

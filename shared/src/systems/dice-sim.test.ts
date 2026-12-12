@@ -131,6 +131,22 @@ describe("dice model tokens", () => {
   });
 });
 
+describe("multi-attack roll layout", () => {
+  it("does not center a tall dialog in a way that clips the first d20", () => {
+    const css = readFileSync(new URL("../../../frontend/src/dice/dice.css", import.meta.url), "utf8");
+    const modal = readFileSync(new URL("../../../frontend/src/dice/DiceRollModal.tsx", import.meta.url), "utf8");
+    const overlay = css.slice(css.indexOf(".dice-overlay {"), css.indexOf(".dice-dialog {"));
+    assert.match(overlay, /align-items:\s*safe center/);
+    assert.match(overlay, /justify-content:\s*safe center/);
+    const phone = css.slice(css.indexOf("@media (max-width: 640px)"));
+    assert.match(phone, /align-items:\s*safe flex-end/);
+    assert.equal(/\.dice-overlay\s*\{[^}]*align-items:\s*flex-end/.test(phone), false);
+    assert.match(css, /\.dice-dialog--multi \.dice-groups\s*\{[^}]*grid-template-columns:\s*1fr 1fr/);
+    assert.match(modal, /groups\.length > 1 \? "dice-dialog dice-dialog--multi"/);
+    assert.match(modal, /rollFaces\(detail\)/);
+  });
+});
+
 describe("orientationForValue", () => {
   it("matches the CSS matrix used to draw the die", () => {
     const q = quatAxisAngle({ x: 0, y: 0, z: 1 }, Math.PI / 2);
