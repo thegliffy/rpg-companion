@@ -504,6 +504,327 @@ button.skill-line__bonus:hover:not(:disabled) {
   }
 }
 
+/* ---- Live-play sheet -------------------------------------------------------
+ * Identity edits tuck away, combat numbers stay in the vitals bar, and the
+ * attack or spell you actually roll sits above the slower editors. */
+
+.dnd-sheet.is-combat .plate__stats {
+  display: none;
+}
+
+.sheet-details {
+  border-top: 1px solid var(--border-faint, var(--border));
+  padding-top: 0.45rem;
+}
+
+.sheet-details > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.3rem 0.75rem;
+  cursor: pointer;
+  list-style: none;
+  min-height: 2.4rem;
+}
+
+.sheet-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.sheet-details > summary::before {
+  content: "▸";
+  color: var(--accent);
+  font-size: 0.85rem;
+}
+
+.sheet-details[open] > summary::before {
+  content: "▾";
+}
+
+.sheet-details__label {
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  font-weight: 750;
+  color: var(--text-heading);
+}
+
+.sheet-details__glance {
+  color: var(--text-muted);
+  font-size: 0.88rem;
+  min-width: 0;
+}
+
+.sheet-details[open] .sheet-meta {
+  margin-top: 0.7rem;
+}
+
+.sheet-combat-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.play-combat {
+  display: grid;
+  grid-template-columns: minmax(17.5rem, 0.92fr) minmax(0, 1.15fr);
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.play-combat > .table-sheet {
+  display: contents;
+}
+
+.play-combat > .play-actions {
+  order: 5;
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.play-combat .table-follow {
+  order: 6;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.play-combat .play-card--wide {
+  grid-column: 1 / -1;
+}
+
+.dnd-sheet--play .play-card {
+  background: color-mix(in srgb, var(--surface-raised) 94%, var(--surface));
+  box-shadow: var(--shadow-card);
+  min-width: 0;
+}
+
+.dnd-sheet--play .play-card > h3 {
+  margin: 0 0 0.55rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.play-fields {
+  display: grid;
+  grid-template-columns: minmax(7.2rem, 9.5rem) minmax(0, 1fr);
+  gap: 0.55rem 0.85rem;
+  align-items: center;
+}
+
+.play-fields > span:nth-child(odd) {
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  font-weight: 750;
+}
+
+.play-fields > input {
+  width: 100%;
+  max-width: 16rem;
+}
+
+.table-vitals__temp-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.table-vitals__temp-edit input {
+  width: 3.4rem;
+  min-width: 0;
+  text-align: center;
+}
+
+.vital__result {
+  font-size: 0.62rem;
+  line-height: 1.2;
+  color: var(--text-muted);
+  text-align: center;
+  max-width: 7rem;
+}
+
+.dnd-sheet--play .ability-line__mod {
+  font-size: 1.35rem;
+}
+
+.dnd-sheet--play .ability-line__save button {
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.28rem 0.6rem;
+  text-decoration: none;
+  min-height: 2.2rem;
+}
+
+.dnd-sheet--play .ability-line__save button.is-proficient {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface-sunken));
+  color: var(--accent);
+}
+
+.dnd-sheet--play button.ability-line__savebtn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface-sunken));
+  color: var(--accent);
+}
+
+.dnd-sheet--play .skill-line {
+  min-height: 2.15rem;
+  padding: 0.08rem 0.25rem;
+  border-radius: 0.45rem;
+}
+
+.dnd-sheet--play .skill-line:has(.is-proficient) {
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+
+.dnd-sheet--play .skill-line__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.condition-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.condition-grid label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0.28rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-sunken);
+  font-size: 0.82rem;
+}
+
+.condition-grid label:has(input:checked) {
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--border));
+  background: color-mix(in srgb, var(--danger) 16%, var(--surface-sunken));
+  color: var(--text-heading);
+  font-weight: 750;
+}
+
+.attack-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(17.5rem, 1fr));
+  gap: 0.65rem;
+  margin: 0.35rem 0 0.75rem;
+}
+
+.attack-card {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.75rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 0.85rem;
+  background: color-mix(in srgb, var(--surface-raised) 88%, var(--surface-sunken));
+  min-width: 0;
+}
+
+.attack-card__id {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.65rem;
+}
+
+.attack-card__name {
+  font-family: var(--font-display);
+  font-size: 1.08rem;
+  color: var(--text-heading);
+}
+
+.attack-card__bonus {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 1.2rem;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  border-radius: 999px;
+  padding: 0.05rem 0.55rem;
+}
+
+.attack-card__damage {
+  color: var(--text-muted);
+  font-size: 0.88rem;
+}
+
+.attack-edit > summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-weight: 750;
+  width: fit-content;
+}
+
+.attack-edit__fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+  margin-top: 0.5rem;
+}
+
+.spell-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 1.1rem;
+  align-items: center;
+  margin-bottom: 0.85rem;
+}
+
+.spell-stats strong {
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 750;
+  color: var(--text-heading);
+}
+
+/* Beside the ability column the skill list is already a column; two skill
+ * columns only pay off when that pane is wide, or when the sheet stacks. */
+.play-combat .table-skills .skill-stack {
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 1400px) {
+  .play-combat .table-skills .skill-stack {
+    grid-template-columns: 1fr 1fr;
+    column-gap: 1.1rem;
+  }
+}
+
+@media (max-width: 860px) and (min-width: 640px) {
+  .play-combat .table-skills .skill-stack {
+    grid-template-columns: 1fr 1fr;
+    column-gap: 0.8rem;
+  }
+}
+
+.play-combat .spell-card.is-ready {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+@media (max-width: 860px) {
+  .play-combat,
+  .play-combat .table-follow {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 720px) {
   .dnd-sheet .plate {
     flex-direction: column;
