@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { DICE_MODEL_IDS, DICE_MODEL_SWATCHES } from "../types.js";
 import {
   NUMBER_BOTTOM,
   UP,
+  faceLayout,
   faceValueUp,
   getDieMesh,
   orientationForValue,
@@ -71,6 +74,60 @@ describe("die meshes", () => {
         assert.equal(face.value + opposite.value, sides + 1);
       }
     }
+  });
+});
+
+describe("d10 trapezohedron", () => {
+  it("is a compact pentagonal trapezohedron with a kite numeral on every face", () => {
+    const mesh = getDieMesh(10);
+    assert.ok(mesh.circumradius < 2, `spindle circumradius ${mesh.circumradius}`);
+    assert.ok(mesh.circumradius > 1.2);
+
+    for (const face of mesh.faces) {
+      assert.equal(face.polygon.length, 4);
+      const onAxis = face.polygon.filter((p) => Math.abs(p.x) < 1e-6);
+      const wings = face.polygon.filter((p) => Math.abs(p.x) >= 1e-6);
+      assert.equal(onAxis.length, 2, "long diagonal lies on the numeral's vertical axis");
+      assert.equal(wings.length, 2);
+      assert.ok(Math.abs(wings[0].x + wings[1].x) < 1e-6, "wings mirror across the kite axis");
+      assert.ok(Math.abs(wings[0].y - wings[1].y) < 1e-6);
+
+      const ys = face.polygon.map((p) => p.y);
+      const xs = face.polygon.map((p) => p.x);
+      const height = Math.max(...ys) - Math.min(...ys);
+      const width = Math.max(...xs) - Math.min(...xs);
+      assert.ok(height / width > 1.05 && height / width < 2.2, `kite aspect ${height / width}`);
+
+      // +Y is the bottom of the glyph, so the pole (the long point) is negative Y.
+      const top = Math.min(...ys);
+      const bottom = Math.max(...ys);
+      assert.ok(top < 0 && bottom > 0, "anchor is inside the kite");
+      assert.ok(-top > bottom, "the sharp end is the top of the numeral");
+
+      const layout = faceLayout(face, 48);
+      assert.ok(layout.fontSize > 8 && layout.fontSize < layout.width * 0.4);
+    }
+  });
+});
+
+describe("dice model tokens", () => {
+  it("paints every non-default model onto the 3D faces", () => {
+    const css = readFileSync(new URL("../../../frontend/src/dice/dice.css", import.meta.url), "utf8");
+    for (const id of DICE_MODEL_IDS) {
+      if (id === "default") {
+        assert.equal(css.includes('data-dice-model="default"'), false);
+        continue;
+      }
+      const swatch = DICE_MODEL_SWATCHES[id];
+      const block = css.match(new RegExp(`:root\\[data-dice-model="${id}"\\]\\s*\\{[^}]*\\}`));
+      assert.ok(block, `missing token block for ${id}`);
+      assert.ok(block[0].includes(`--dice-face: ${swatch.face}`));
+      assert.ok(block[0].includes(`--dice-pip: ${swatch.pip}`));
+      assert.ok(block[0].includes(`--dice-edge: ${swatch.edge}`));
+    }
+    assert.match(css, /\.die-face\s*\{[^}]*var\(--dice-face/);
+    assert.match(css, /\.die-face\s*\{[^}]*var\(--dice-pip/);
+    assert.match(css, /\.die-face\s*\{[^}]*var\(--dice-edge/);
   });
 });
 
