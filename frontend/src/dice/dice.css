@@ -1,5 +1,45 @@
 /* Dice tray. The faces, the tumble, and the result line all read the same tokens as the
- * rest of the grimoire, so a theme or a dice model still recolours them. */
+ * rest of the grimoire, so a theme or a dice model still recolours them.
+ *
+ * Dice models (#162). "default" has no block: --dice-* fall through to the theme, the same
+ * way Default works for themes. Every other model is only these three tokens. The swatches in
+ * DICE_MODEL_SWATCHES mirror these colours — keep the two in step. */
+
+:root[data-dice-model="casino"] {
+  --dice-face: #f2efe6;
+  --dice-pip: #1c1a17;
+  --dice-edge: #b8b3a4;
+}
+
+:root[data-dice-model="bone"] {
+  --dice-face: #e8e0cc;
+  --dice-pip: #6d3719;
+  --dice-edge: #c9bfa4;
+}
+
+:root[data-dice-model="bloodstone"] {
+  --dice-face: #7a2430;
+  --dice-pip: #f0e6d2;
+  --dice-edge: #a85462;
+}
+
+:root[data-dice-model="arcane"] {
+  --dice-face: #2e2450;
+  --dice-pip: #c9b6ff;
+  --dice-edge: #5747a0;
+}
+
+:root[data-dice-model="jade"] {
+  --dice-face: #1f4d3a;
+  --dice-pip: #d6f0df;
+  --dice-edge: #3f7a5f;
+}
+
+:root[data-dice-model="brass"] {
+  --dice-face: #6b5320;
+  --dice-pip: #f5e3ae;
+  --dice-edge: #9c7c38;
+}
 
 .dice-overlay {
   position: fixed;
@@ -235,6 +275,7 @@
   font-family: var(--font-display), serif;
   font-weight: 700;
   line-height: 1;
+  white-space: nowrap;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dice-edge, var(--border-strong)) 75%, transparent);
   user-select: none;
 }
