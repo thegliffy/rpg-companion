@@ -171,6 +171,27 @@ function isSkillProficient(sheet: Dnd5eSheetData, skillId: string): boolean {
 function isSaveProficient(sheet: Dnd5eSheetData, ability: string): boolean {
   return sheet.saveProficiencies.includes(ability as never);
 }
+
+/** Unnamed attacks start expanded so the name field is right there; named ones stay collapsed
+ * so the roll button is the thing you see at the table. The open state is not controlled, so
+ * closing the panel sticks. */
+function AttackDetails({ unnamed, children }: { unnamed: boolean; children: React.ReactNode }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (unnamed && ref.current && !ref.current.dataset.touched) ref.current.open = true;
+  }, [unnamed]);
+  return (
+    <details
+      ref={ref}
+      className="attack-edit"
+      onToggle={(e) => {
+        e.currentTarget.dataset.touched = "1";
+      }}
+    >
+      {children}
+    </details>
+  );
+}
 const TOME_CANTRIP_PREFIX = "tome-cantrip-";
 
 export function Dnd5eSheet({
@@ -1262,6 +1283,12 @@ export function Dnd5eSheet({
   }
 
   const playSheet = sheet.uiVariant !== "roll20";
+  // Roll20 keeps the classic martial block on screen even off the Combat tab. The default
+  // layout only mounts it while Combat is open, then pulls attacks or spells up under the
+  // abilities so the things you roll stay above the editors.
+  const showClassicCombat = playSheet ? view === "combat" : combatSub === "martial";
+  const showAttacks = view === "combat" && combatSub === "martial";
+  const showSpells = view === "combat" && combatSub === "magic";
   const hpRatio = (() => {
     const { current, max } = hpNumbers();
     if (max <= 0) return 0;
@@ -1270,7 +1297,7 @@ export function Dnd5eSheet({
 
   return (
     <div
-      className="dnd-sheet"
+      className={`dnd-sheet${playSheet ? " dnd-sheet--play" : ""}${playSheet && view === "combat" ? " is-combat" : ""}`}
       style={
         {
           margin: "0 auto",
@@ -1391,6 +1418,15 @@ export function Dnd5eSheet({
             </div>
           </div>
         </div>
+        <details className="sheet-details">
+          <summary>
+            <span className="sheet-details__label">Character details</span>
+            <span className="sheet-details__glance">
+              {[sheet.class, sheet.subclass, sheet.race, sheet.subrace, sheet.background, sheet.alignment]
+                .filter(Boolean)
+                .join(" · ") || "Class, race, background"}
+            </span>
+          </summary>
         <div className="sheet-meta">
         <label>
           Class
@@ -1558,6 +1594,7 @@ export function Dnd5eSheet({
           </select>
         </label>
         </div>
+        </details>
       </div>
       <nav className="view-nav">
         {sheetLayout.tabOrder.map((id) => (
@@ -2060,7 +2097,9 @@ export function Dnd5eSheet({
       )}
       </>)}
 
-      {(playSheet ? view === "combat" : combatSub === "martial") && (<>
+      {(showClassicCombat || showAttacks || showSpells) && (
+      <div className={playSheet && view === "combat" ? "play-combat" : "sheet-combat-stack"}>
+      {showClassicCombat && (
       <div className={playSheet ? "table-sheet" : "sheet-stack"}>
         {playSheet && (
           <section className="table-vitals" aria-label="Hit points and combat stats">
@@ -2114,6 +2153,16 @@ export function Dnd5eSheet({
                     <input type="checkbox" checked={hpWasCrit} onChange={(e) => setHpWasCrit(e.target.checked)} />
                     Crit
                   </label>
+                  <label className="table-vitals__temp-edit" title="Temporary hit points are spent before real HP and are not restored by healing">
+                    Temp
+                    <input
+                      type="number"
+                      min={0}
+                      aria-label="Temporary hit points"
+                      value={sheet.tempHp}
+                      onChange={(e) => set("tempHp", Math.max(0, Number(e.target.value) || 0))}
+                    />
+                  </label>
                 </div>
               )}
               {hpMessage && <p className="table-vitals__note">{hpMessage}</p>}
@@ -2149,6 +2198,7 @@ export function Dnd5eSheet({
               >
                 <span className="vital__value">{formatModifier(initiativeBonus(sheet))}</span>
                 <span className="vital__label">Initiative</span>
+                {rollResults["initiative"] && <span className="vital__result">{rollResults["initiative"]}</span>}
               </button>
               <div className="vital">
                 <span className="vital__value">{effectiveSpeed(sheet)}</span>
@@ -2219,7 +2269,7 @@ export function Dnd5eSheet({
                     />
                     <button
                       type="button"
-                      className="ability-line__savebtn"
+                      className={`ability-line__savebtn${manuallyChecked || effectGranted ? " is-proficient" : ""}`}
                       title="Click to roll a saving throw"
                       onClick={() => rollCheck(`save-${a}`, saveBonus(sheet, a), `${DND5E_ABILITY_NAMES[a]} save`, activeEffectSaveDice(sheet))}
                     >
@@ -2304,7 +2354,7 @@ export function Dnd5eSheet({
         {(!playSheet || combatSub === "martial") && (<>
         {/* Martial features */}
         {(martialLines.length > 0 || martialPools.length > 0) && (
-          <div style={{ ...box, flex: "0 0 auto" }}>
+          <div className="play-card" style={{ ...box, flex: "0 0 auto" }}>
             <h3>Martial features</h3>
             {martialPools.length > 0 && (
               <div style={{ fontSize: "0.9rem", marginBottom: martialLines.length > 0 ? "0.5rem" : 0 }}>
@@ -2355,8 +2405,8 @@ export function Dnd5eSheet({
         )}
 
         {/* Combat */}
-        <div style={{ ...box, flex: "0 0 auto" }}>
-          <h3>Combat</h3>
+        <div className="play-card play-card--wide" style={{ ...box, flex: "0 0 auto" }}>
+          <h3>{playSheet ? "Defense" : "Combat"}</h3>
           {!playSheet && !readOnly && (
             <div style={{ marginBottom: "0.4rem" }}>
               {/* Applies to the next check/save/death save rolled from this sheet, then resets.
@@ -2364,7 +2414,7 @@ export function Dnd5eSheet({
               <RollModeSelect value={rollMode} onChange={setRollMode} label="Next d20 roll:" />
             </div>
           )}
-          <div style={{ display: "grid", gridTemplateColumns: "auto auto", gap: "0.4rem 0.8rem", alignItems: "center" }}>
+          <div className="play-fields">
             <span>AC</span>
             <span>
               {acBreakdownText(sheet) ? (
@@ -2386,14 +2436,20 @@ export function Dnd5eSheet({
                 <div style={{ color: "var(--danger)", fontSize: "0.8rem" }}>{armorOverlapWarning(sheet)}</div>
               )}
             </span>
-            <span>Initiative</span>
-            <strong
-              title="Dexterity modifier plus any feat/feature initiative bonus (e.g. Alert) — click to roll"
-              style={{ cursor: "pointer", textDecoration: "underline dotted" }}
-              onClick={() => rollCheck("initiative", initiativeBonus(sheet), "Initiative")}
-            >{formatModifier(initiativeBonus(sheet))}</strong>
-            {rollResults["initiative"] && (
-              <small style={{ color: "var(--text-muted)" }}>{rollResults["initiative"]}</small>
+            {!playSheet && (
+              <>
+                <span>Initiative</span>
+                <span>
+                  <strong
+                    title="Dexterity modifier plus any feat/feature initiative bonus (e.g. Alert) — click to roll"
+                    style={{ cursor: "pointer", textDecoration: "underline dotted" }}
+                    onClick={() => rollCheck("initiative", initiativeBonus(sheet), "Initiative")}
+                  >{formatModifier(initiativeBonus(sheet))}</strong>
+                  {rollResults["initiative"] && (
+                    <small style={{ color: "var(--text-muted)" }}>{rollResults["initiative"]}</small>
+                  )}
+                </span>
+              </>
             )}
             <span>Speed</span>
             <span>
@@ -2452,7 +2508,7 @@ export function Dnd5eSheet({
                 set("damageResistances", e.target.value.split(",").map((s) => s.trim()).filter(Boolean));
               }}
               placeholder="e.g. fire, poison"
-              style={{ ...numInput, width: "10rem" }}
+              style={{ width: "100%", maxWidth: "16rem" }}
             />
             {(() => {
               const fromItems = effectiveDamageResistances(sheet).filter((r) => !sheet.damageResistances.includes(r));
@@ -2487,43 +2543,47 @@ export function Dnd5eSheet({
                 </button>
               )}
             </span>
-            <span>
-              {/* The label opens the damage/heal panel rather than the number inputs themselves,
-                  so typing a corrected HP value directly still works. */}
-              <button
-                type="button"
-                onClick={() => setHpPanelOpen((v) => !v)}
-                title="Take damage or healing"
-                style={{ background: "none", border: "none", padding: 0, font: "inherit", color: "inherit", cursor: "pointer", textDecoration: "underline dotted" }}
-              >
-                HP
-              </button>
-            </span>
-            <span>
-              <input type="number" value={hpCurrent} onChange={(e) => setHpCurrent(e.target.value)} style={numInput} /> /{" "}
-              <input type="number" value={hpMax} onChange={(e) => setHpMax(e.target.value)} style={numInput} />
-              {sheet.tempHp > 0 && (
-                <span title="Temporary hit points -- spent before real HP, and not restored by healing" style={{ color: "var(--success)" }}>
-                  {" "}
-                  +{sheet.tempHp} temp
+            {!playSheet && (
+              <>
+                <span>
+                  {/* The label opens the damage/heal panel rather than the number inputs themselves,
+                      so typing a corrected HP value directly still works. */}
+                  <button
+                    type="button"
+                    onClick={() => setHpPanelOpen((v) => !v)}
+                    title="Take damage or healing"
+                    style={{ background: "none", border: "none", padding: 0, font: "inherit", color: "inherit", cursor: "pointer", textDecoration: "underline dotted" }}
+                  >
+                    HP
+                  </button>
                 </span>
-              )}
-              {hpMax !== "" && Number(hpMax) !== computeHpMax(sheet) && (
-                <button
-                  type="button"
-                  title="Max HP formula (hit die history + level x current CON mod) doesn't match the stored value -- likely a CON change since the last level-up"
-                  onClick={() => {
-                    const newMax = computeHpMax(sheet);
-                    const delta = newMax - Number(hpMax);
-                    setHpMax(String(newMax));
-                    if (hpCurrent !== "") setHpCurrent(String(Number(hpCurrent) + delta));
-                  }}
-                  style={{ marginLeft: "0.4rem", fontSize: "0.8rem" }}
-                >
-                  Recalculate max HP ({formatModifier(computeHpMax(sheet) - Number(hpMax))})
-                </button>
-              )}
-            </span>
+                <span>
+                  <input type="number" value={hpCurrent} onChange={(e) => setHpCurrent(e.target.value)} style={numInput} /> /{" "}
+                  <input type="number" value={hpMax} onChange={(e) => setHpMax(e.target.value)} style={numInput} />
+                  {sheet.tempHp > 0 && (
+                    <span title="Temporary hit points -- spent before real HP, and not restored by healing" style={{ color: "var(--success)" }}>
+                      {" "}
+                      +{sheet.tempHp} temp
+                    </span>
+                  )}
+                  {hpMax !== "" && Number(hpMax) !== computeHpMax(sheet) && (
+                    <button
+                      type="button"
+                      title="Max HP formula (hit die history + level x current CON mod) doesn't match the stored value -- likely a CON change since the last level-up"
+                      onClick={() => {
+                        const newMax = computeHpMax(sheet);
+                        const delta = newMax - Number(hpMax);
+                        setHpMax(String(newMax));
+                        if (hpCurrent !== "") setHpCurrent(String(Number(hpCurrent) + delta));
+                      }}
+                      style={{ marginLeft: "0.4rem", fontSize: "0.8rem" }}
+                    >
+                      Recalculate max HP ({formatModifier(computeHpMax(sheet) - Number(hpMax))})
+                    </button>
+                  )}
+                </span>
+              </>
+            )}
             <span>Hit dice</span>
             <input value={sheet.hitDice} onChange={(e) => set("hitDice", e.target.value)} style={{ width: "5rem" }} />
             <span>Hit dice (avail/total)</span>
@@ -2568,9 +2628,26 @@ export function Dnd5eSheet({
               />
             </span>
           </div>
+          {playSheet && !readOnly && hpMax !== "" && Number(hpMax) !== computeHpMax(sheet) && (
+            <p className="table-vitals__note">
+              Stored max HP doesn't match the hit-die formula.{" "}
+              <button
+                type="button"
+                title="Max HP formula (hit die history + level x current CON mod) doesn't match the stored value -- likely a CON change since the last level-up"
+                onClick={() => {
+                  const newMax = computeHpMax(sheet);
+                  const delta = newMax - Number(hpMax);
+                  setHpMax(String(newMax));
+                  if (hpCurrent !== "") setHpCurrent(String(Number(hpCurrent) + delta));
+                }}
+              >
+                Recalculate max ({formatModifier(computeHpMax(sheet) - Number(hpMax))})
+              </button>
+            </p>
+          )}
           {/* Damage/heal panel (#173) -- inline rather than a modal, matching the Concentration
               and level-up prompts, since this is a very frequent in-combat action. */}
-          {hpPanelOpen && !readOnly && (
+          {!playSheet && hpPanelOpen && !readOnly && (
             <div style={{ marginTop: "0.5rem", padding: "0.5rem", border: "1px solid var(--border-subtle)", borderRadius: 4 }}>
               <div style={{ display: "flex", gap: "0.4rem", alignItems: "center", flexWrap: "wrap" }}>
                 <input
@@ -2643,7 +2720,7 @@ export function Dnd5eSheet({
         {/* Concentration -- only rendered while actually concentrating, so it stays out of the
             way for characters who never cast one. */}
         {(sheet.concentratingOn || concentrationMessage) && (
-          <div style={{ ...box, flex: "0 0 auto" }}>
+          <div className="play-card" style={{ ...box, flex: "0 0 auto" }}>
             <h3>Concentration</h3>
             {sheet.concentratingOn ? (
               <>
@@ -2690,7 +2767,7 @@ export function Dnd5eSheet({
         {/* Active effects -- buffs currently in effect from a cast spell (#110-113), a toggled
             item, or a quick-toggled common condition (#169). Always rendered (not gated on
             having any yet) so the quick-toggle checkboxes below stay reachable at zero. */}
-        <div style={{ ...box, flex: "0 0 auto" }}>
+        <div className="play-card" style={{ ...box, flex: "0 0 auto" }}>
           <h3>Active effects</h3>
           <div style={{ marginBottom: sheet.activeEffects.length > 0 ? "0.5rem" : 0 }}>
             {QUICK_CONDITIONS.map((c) => {
@@ -2769,9 +2846,9 @@ export function Dnd5eSheet({
         </div>
 
         {/* Conditions */}
-        <div style={{ ...box, flex: "0 0 auto" }}>
+        <div className="play-card" style={{ ...box, flex: "0 0 auto" }}>
           <h3>Conditions</h3>
-          <div style={{ columnCount: 2, columnGap: "1rem" }}>
+          <div className="condition-grid">
             {DND5E_CONDITIONS.map((c) => (
               <label key={c} style={{ display: "flex", alignItems: "center", gap: "0.3rem", breakInside: "avoid" }}>
                 <input type="checkbox" checked={sheet.conditions.includes(c)} onChange={() => toggleCondition(c)} />
@@ -2798,7 +2875,7 @@ export function Dnd5eSheet({
         </div>
 
         {/* Rest */}
-        <div style={{ ...box, flex: "0 0 auto" }}>
+        <div className="play-card" style={{ ...box, flex: "0 0 auto" }}>
           <h3>Rest</h3>
           <button type="button" onClick={longRest} style={{ marginBottom: "0.6rem" }}>
             Long rest
@@ -2826,13 +2903,13 @@ export function Dnd5eSheet({
         </div>
       </div>
       </div>
-
-      </>)}
+      )}
       {/* Attacks */}
-      {view === "combat" && combatSub === "martial" && (<>
-      <div style={cardRaised}>
+      {showAttacks && (
+      <div className="play-actions" style={cardRaised}>
         <h3 style={{ marginTop: 0 }}>Attacks</h3>
-        {sheet.attacks.length > 0 && (
+        <p className="table-hint">Roll from the card. Open edit when the weapon itself changes.</p>
+        {!playSheet && sheet.attacks.length > 0 && (
           <table className="yaml-table">
             <thead>
               <tr>
@@ -2854,6 +2931,7 @@ export function Dnd5eSheet({
             </tbody>
           </table>
         )}
+        <div className="attack-list">
         {sheet.attacks.map((atk, i) => {
           function updateAttack(patch: Partial<Dnd5eSheetData["attacks"][number]>) {
             set("attacks", sheet.attacks.map((x, j) => (j === i ? { ...x, ...patch } : x)));
@@ -2866,58 +2944,17 @@ export function Dnd5eSheet({
           // attack bonus into `bonus` above).
           const damageBonus = attackDamageBonus(sheet, atk);
           return (
-            <div key={atk.id} style={{ ...card, marginBottom: "0.5rem" }}>
-              <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
-                <input placeholder="Name" value={atk.name} onChange={(e) => updateAttack({ name: e.target.value })} />
-                <label>
-                  Ability{" "}
-                  <select value={atk.ability} onChange={(e) => updateAttack({ ability: e.target.value as Dnd5eAbility })}>
-                    {DND5E_ABILITIES.map((a) => (
-                      <option key={a} value={a}>
-                        {a.toUpperCase()}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Magic bonus{" "}
-                  <input
-                    type="number"
-                    value={atk.magicBonus}
-                    onChange={(e) => updateAttack({ magicBonus: Number(e.target.value) || 0 })}
-                    style={{ width: "3rem" }}
-                  />
-                </label>
-                <strong style={{ color: "var(--accent)" }}>Bonus: {formatModifier(bonus)}</strong>
-                <input
-                  placeholder="Damage dice, e.g. 1d8"
-                  value={atk.damageDice}
-                  onChange={(e) => updateAttack({ damageDice: e.target.value })}
-                  style={{ width: "8rem" }}
-                />
-                <input
-                  placeholder="Damage type"
-                  value={atk.damageType}
-                  onChange={(e) => updateAttack({ damageType: e.target.value })}
-                  style={{ width: "7rem" }}
-                />
+            <div key={atk.id} className="attack-card">
+              <div className="attack-card__id">
+                <strong className="attack-card__name">{atk.name || "New attack"}</strong>
+                <span className="attack-card__bonus">{formatModifier(bonus)}</span>
                 {atk.damageDice && (
-                  <small style={{ color: "var(--text-muted)" }}>
-                    Damage: {atk.damageDice}
+                  <span className="attack-card__damage">
+                    {atk.damageDice}
                     {damageBonus !== 0 ? ` ${formatModifier(damageBonus)}` : ""} {atk.damageType.toLowerCase()}
-                  </small>
+                  </span>
                 )}
-                <button type="button" onClick={() => set("attacks", sheet.attacks.filter((_, j) => j !== i))}>
-                  Remove
-                </button>
               </div>
-              {atk.id === PACT_WEAPON_ATTACK_ID && (hasThirstingBlade || hasLifedrinker) && (
-                <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", margin: "0.15rem 0" }}>
-                  {hasThirstingBlade && "Thirsting Blade: attacks twice with the Attack action. "}
-                  {hasLifedrinker &&
-                    `Lifedrinker: +${Math.max(1, abilityModifier(effectiveAbilityScore(sheet, "cha")))} necrotic damage on hit.`}
-                </p>
-              )}
               <AttackRollControl
                 name={atk.name}
                 attackBonus={bonus}
@@ -2942,9 +2979,60 @@ export function Dnd5eSheet({
                   }))
                 }
               />
+              {atk.id === PACT_WEAPON_ATTACK_ID && (hasThirstingBlade || hasLifedrinker) && (
+                <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", margin: "0.15rem 0" }}>
+                  {hasThirstingBlade && "Thirsting Blade: attacks twice with the Attack action. "}
+                  {hasLifedrinker &&
+                    `Lifedrinker: +${Math.max(1, abilityModifier(effectiveAbilityScore(sheet, "cha")))} necrotic damage on hit.`}
+                </p>
+              )}
+              <AttackDetails unnamed={!atk.name}>
+                <summary>{atk.name ? "Edit attack" : "Name this attack"}</summary>
+                <div className="attack-edit__fields">
+                  <input placeholder="Name" value={atk.name} onChange={(e) => updateAttack({ name: e.target.value })} aria-label="Attack name" />
+                  <label>
+                    Ability{" "}
+                    <select value={atk.ability} onChange={(e) => updateAttack({ ability: e.target.value as Dnd5eAbility })}>
+                      {DND5E_ABILITIES.map((a) => (
+                        <option key={a} value={a}>
+                          {a.toUpperCase()}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Magic bonus{" "}
+                    <input
+                      type="number"
+                      value={atk.magicBonus}
+                      onChange={(e) => updateAttack({ magicBonus: Number(e.target.value) || 0 })}
+                      style={{ width: "3rem" }}
+                      aria-label="Magic bonus"
+                    />
+                  </label>
+                  <input
+                    placeholder="Damage dice, e.g. 1d8"
+                    value={atk.damageDice}
+                    onChange={(e) => updateAttack({ damageDice: e.target.value })}
+                    style={{ width: "8rem" }}
+                    aria-label="Damage dice"
+                  />
+                  <input
+                    placeholder="Damage type"
+                    value={atk.damageType}
+                    onChange={(e) => updateAttack({ damageType: e.target.value })}
+                    style={{ width: "7rem" }}
+                    aria-label="Damage type"
+                  />
+                  <button type="button" onClick={() => set("attacks", sheet.attacks.filter((_, j) => j !== i))}>
+                    Remove
+                  </button>
+                </div>
+              </AttackDetails>
             </div>
           );
         })}
+        </div>
         <button
           type="button"
           onClick={() =>
@@ -2957,10 +3045,11 @@ export function Dnd5eSheet({
           Add attack
         </button>
       </div>
-      </>)}
+      )}
 
       {/* Spellcasting */}
-      {view === "combat" && combatSub === "magic" && (<>
+      {showSpells && (
+      <div className="play-actions">
       <CollapsibleSection
         characterId={character.id}
         sectionId="spellcasting"
@@ -2969,7 +3058,7 @@ export function Dnd5eSheet({
         summary="not used"
         style={cardRaised}
       >
-        <div style={{ display: "flex", gap: "1.5rem", alignItems: "center", flexWrap: "wrap", marginBottom: "0.75rem" }}>
+        <div className="spell-stats">
           <label>
             Spellcasting ability{" "}
             <select
@@ -3137,7 +3226,7 @@ export function Dnd5eSheet({
           }
 
           return (
-            <div key={sp.id} style={{ ...card, marginBottom: "0.5rem" }}>
+            <div key={sp.id} className={`spell-card${preparedOrCantrip ? " is-ready" : ""}`} style={{ ...card, marginBottom: "0.5rem" }}>
               <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
                 <strong style={{ minWidth: "8rem" }}>{sp.name || "(unnamed)"}</strong>
                 {sp.level !== 0 && !sp.atWill && !sp.prepared && <span style={badge}>Not prepared</span>}
@@ -3347,7 +3436,10 @@ export function Dnd5eSheet({
           />
         )}
       </CollapsibleSection>
-      </>)}
+      </div>
+      )}
+      </div>
+      )}
       {/* Rendered outside the Spellcasting CollapsibleSection above: a prepared caster who hid
           that section would otherwise get no modal when longRest() sets prepareSpellsOpen, since
           the section unmounts its children while collapsed. */}
