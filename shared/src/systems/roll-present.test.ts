@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { RollDetail } from "../types.js";
-import { d20KeepMode, equationChips, equationTotal, formatChipValue, rollBanner } from "./roll-present.js";
+import { d20KeepMode, equationChips, equationTotal, formatChipValue, rollBanner, rollFaces } from "./roll-present.js";
 
 function detail(partial: RollDetail): RollDetail {
   return partial;
@@ -78,6 +78,57 @@ describe("rollBanner", () => {
       })),
       null,
     );
+  });
+});
+
+describe("rollFaces", () => {
+  it("keeps the first d20 of a two-attack roll, and the damage dice after it", () => {
+    const faces = rollFaces(detail({
+      terms: [
+        { kind: "dice", sides: 20, dice: [{ value: 18, kept: true }], subtotal: 18 },
+        { kind: "operator", op: "+" },
+        { kind: "constant", value: 7 },
+        { kind: "operator", op: "+" },
+        { kind: "dice", sides: 8, dice: [{ value: 5, kept: true }], subtotal: 5 },
+        { kind: "operator", op: "+" },
+        { kind: "dice", sides: 20, dice: [{ value: 12, kept: true }], subtotal: 12 },
+        { kind: "operator", op: "+" },
+        { kind: "constant", value: 7 },
+        { kind: "operator", op: "+" },
+        { kind: "dice", sides: 6, dice: [{ value: 3, kept: true }, { value: 4, kept: true }], subtotal: 7 },
+      ],
+      total: 49,
+    }));
+    assert.deepEqual(
+      faces.map((face) => [face.sides, face.value, face.kept]),
+      [
+        [20, 18, true],
+        [8, 5, true],
+        [20, 12, true],
+        [6, 3, true],
+        [6, 4, true],
+      ],
+    );
+  });
+
+  it("keeps both dice of advantage, including the one that was dropped", () => {
+    const faces = rollFaces(detail({
+      terms: [{
+        kind: "dice",
+        sides: 20,
+        dice: [{ value: 4, kept: false }, { value: 17, kept: true }],
+        subtotal: 17,
+      }],
+      total: 17,
+    }));
+    assert.deepEqual(faces, [
+      { sides: 20, value: 4, kept: false },
+      { sides: 20, value: 17, kept: true },
+    ]);
+  });
+
+  it("is empty when the roll has no structured detail", () => {
+    assert.deepEqual(rollFaces(null), []);
   });
 });
 

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { RollDetail, RollDetailTerm } from "shared";
-import { d20KeepMode, equationChips, formatChipValue, rollBanner } from "shared";
+import { d20KeepMode, equationChips, formatChipValue, rollBanner, rollFaces } from "shared";
 import type { RollGroupResult } from "./DiceRollContext";
 import { DiceBox } from "./DiceBox";
 import "./dice.css";
@@ -42,7 +42,7 @@ function RollGroupCard({ group, onReroll }: { group: RollGroupResult; onReroll: 
   const { roll } = group;
   const detail = roll.detail;
   const terms = detail ? diceTerms(detail) : [];
-  const thrown = terms.flatMap((term) => term.dice.map((d) => ({ sides: term.sides, value: d.value, kept: d.kept })));
+  const thrown = rollFaces(detail);
   const physical = thrown.length > 0 && thrown.length <= PHYSICAL_MAX && thrown.every((d) => [4, 6, 8, 10, 12, 20].includes(d.sides));
   const [settled, setSettled] = useState(reduce || !physical);
 
@@ -151,7 +151,7 @@ export function DiceRollModal({
   return (
     <div className="dice-overlay" onClick={onClose}>
       <div
-        className="dice-dialog"
+        className={groups.length > 1 ? "dice-dialog dice-dialog--multi" : "dice-dialog"}
         role="dialog"
         aria-modal="true"
         aria-labelledby="dice-dialog-title"
@@ -166,9 +166,11 @@ export function DiceRollModal({
 
         {groups.length === 0 && <p className="dice-waiting">Rolling…</p>}
 
-        {groups.map((g) => (
-          <RollGroupCard key={g.id} group={g} onReroll={() => onReroll(g)} />
-        ))}
+        <div className="dice-groups">
+          {groups.map((g) => (
+            <RollGroupCard key={g.id} group={g} onReroll={() => onReroll(g)} />
+          ))}
+        </div>
 
         {actions && <div className="dice-actions">{actions}</div>}
       </div>

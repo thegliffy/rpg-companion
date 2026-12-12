@@ -46,8 +46,12 @@
   inset: 0;
   z-index: 1000;
   display: flex;
-  align-items: center;
-  justify-content: center;
+  /* `safe` falls back to start when the dialog is taller than the screen.
+     Plain center clips the top of that overflow, and the scrollport cannot
+     move back to it — a 2-attack roll then loses its first d20 above the
+     viewport while the later damage dice stay in view. */
+  align-items: safe center;
+  justify-content: safe center;
   padding: 1rem;
   overflow: auto;
   background: var(--overlay);
@@ -65,6 +69,30 @@
   border-radius: 1.15rem;
   box-shadow: var(--shadow-card);
   padding: 1rem 1.05rem 1.15rem;
+}
+
+/* Two or more rolls in one session (a 2-attack, Eldritch Blast's beams).
+   Side by side, a pair of attack trays plus their damage still fits on a
+   laptop, so both d20s stay on screen instead of stacking into a column
+   taller than the viewport. */
+.dice-dialog--multi {
+  width: min(56rem, 100%);
+}
+
+.dice-dialog--multi .dice-groups {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 0.85rem;
+  align-items: start;
+}
+
+.dice-dialog--multi .dice-stage {
+  height: 200px;
+}
+
+.dice-dialog--multi .dice-group {
+  margin-top: 0.45rem;
+  padding-top: 0.45rem;
 }
 
 .dice-dialog__bar {
@@ -688,13 +716,22 @@
   font-size: 0.82rem;
 }
 
+@media (max-width: 720px) {
+  .dice-dialog--multi .dice-groups {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 640px) {
   .dice-stage {
     height: 230px;
   }
 
   .dice-overlay {
-    align-items: flex-end;
+    /* Same `safe` rule as the desktop overlay: a tall multi-attack dialog
+       pins to the top of the scrollport instead of losing its first d20
+       above a bottom-aligned sheet. */
+    align-items: safe flex-end;
     padding: 0;
   }
 
@@ -703,6 +740,14 @@
     max-height: 92svh;
     border-radius: 1.15rem 1.15rem 0 0;
     padding-bottom: calc(1rem + env(safe-area-inset-bottom));
+  }
+
+  .dice-dialog--multi {
+    width: 100%;
+  }
+
+  .dice-dialog--multi .dice-stage {
+    height: 168px;
   }
 
   .roll-equation__total {
