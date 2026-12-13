@@ -102,6 +102,8 @@ import {
   maxPreparableSpellLevel,
   maxPreparedSpells,
   computeHpMax,
+  buildLevelUpSummary,
+  classFeatureDescription,
   expectedInvocationsKnown,
   unlockedArcanumTiers,
   SRD_INVOCATIONS,
@@ -142,6 +144,7 @@ import { CompanionPanel } from "./CompanionPanel";
 import { InvocationPickerModal, INVOCATION_PREFIX } from "./InvocationPickerModal";
 import { CollapsibleSection } from "./CollapsibleSection";
 import { panel as box, card, cardRaised, badge } from "../../styles";
+import { LevelUpCelebration } from "./LevelUpCelebration";
 import "./sheet-play.css";
 
 const numInput: React.CSSProperties = { width: "3.5rem", textAlign: "center" };
@@ -235,8 +238,13 @@ export function Dnd5eSheet({
   // since more than one charge-tracked item can be equipped at once.
   const [chargeSpendAmounts, setChargeSpendAmounts] = useState<Record<string, string>>({});
   const [levelUpPending, setLevelUpPending] = useState(false);
-  const [levelUpReminders, setLevelUpReminders] = useState<string[]>([]);
-  const [levelUpMessage, setLevelUpMessage] = useState<string | null>(null);
+  const [levelUpOpen, setLevelUpOpen] = useState(false);
+  const [levelUpBefore, setLevelUpBefore] = useState<Dnd5eSheetData | null>(null);
+  const [levelUpHpBefore, setLevelUpHpBefore] = useState<{ current: string; max: string } | null>(null);
+  const [levelUpHpDetail, setLevelUpHpDetail] = useState<{ method: "roll" | "average"; dice: number; breakdown: string } | null>(null);
+  const [levelUpChecklist, setLevelUpChecklist] = useState<{ id: string; label: string }[]>([]);
+  const [levelUpFanfare, setLevelUpFanfare] = useState(false);
+  const [levelUpError, setLevelUpError] = useState<string | null>(null);
   const [levelUpBusy, setLevelUpBusy] = useState(false);
   const [asiPending, setAsiPending] = useState(false);
   const [asiMode, setAsiMode] = useState<"single" | "double" | "feat">("single");
@@ -577,7 +585,7 @@ export function Dnd5eSheet({
       .map((f) => ({
         id: `feature-${atLevel}-${f.name}-${crypto.randomUUID()}`,
         name: f.name,
-        description: f.description,
+        description: f.description.trim() || classFeatureDescription(f.name),
         abilityBonuses: f.abilityBonuses,
         acBonus: f.acBonus,
         attackBonus: f.attackBonus,
@@ -672,9 +680,15 @@ export function Dnd5eSheet({
   }
 
   function levelUp() {
+    if (sheet.level >= 20 || levelUpBefore) return;
+    setLevelUpBefore(structuredClone(sheet));
+    setLevelUpHpBefore({ current: hpCurrent, max: hpMax });
+    setLevelUpHpDetail(null);
+    setLevelUpError(null);
+    setLevelUpFanfare(true);
+    setLevelUpOpen(true);
     const newLevel = sheet.level + 1;
     const newEntry = effectiveLevelEntry(sheet.class, newLevel);
-    const oldEntry = effectiveLevelEntry(sheet.class, sheet.level);
     const newSlots = newEntry?.slots ?? {};
     // Class features plus this level's subclass features (if a subclass is chosen). Subclass
     // entries are rich (#103) and may carry rules text, bonuses and proficiency grants; base-class
@@ -689,10 +703,6 @@ export function Dnd5eSheet({
         .map((name) => blankSubclassFeature(name, newLevel)),
     ];
     const featureNames = grantedFeatures.map((f) => f.name);
-    const oldKnown = oldEntry?.spellsKnown ?? null;
-    const newKnown = newEntry?.spellsKnown ?? null;
-    const oldCantrips = oldEntry?.cantripsKnown ?? null;
-    const newCantrips = newEntry?.cantripsKnown ?? null;
     // Warlock-only: invocations known increases by exactly one at each unlock level (2/5/7/9/12/15/18),
     // so a single level-up never crosses more than one threshold. Pact Boon unlocks at level 3.
     const oldInvocationsExpected = isWarlock ? expectedInvocationsKnown(sheet.level) : 0;
@@ -745,54 +755,53 @@ export function Dnd5eSheet({
       };
     });
 
-    const reminders: string[] = [];
-    if (newKnown !== null && newKnown !== oldKnown) {
-      reminders.push(`Spells known: ${oldKnown ?? 0} → ${newKnown} — open the spell picker to add.`);
-    }
-    if (newCantrips !== null && newCantrips !== oldCantrips) {
-      reminders.push(`Cantrips known: ${oldCantrips ?? 0} → ${newCantrips}.`);
-    }
-    if (invocationUnlocked) {
-      reminders.push(`Invocations known: ${oldInvocationsExpected} → ${newInvocationsExpected} — choose a new invocation below.`);
-    }
-    if (pactBoonUnlocked) {
-      reminders.push("Pact Boon unlocked — choose one below.");
-    }
-    if (newlyUnlockedSpells.length > 0) {
-      reminders.push(`Newly unlocked: ${newlyUnlockedSpells.map((s) => s.name).join(", ")}.`);
-    }
-    setLevelUpReminders(reminders);
-    setLevelUpMessage(null);
+    const offersAsi = featureNames.some((f) => f.toLowerCase().includes("ability score improvement"));
+    const steps = [{ id: "hp", label: "Hit points" }];
+    if (offersAsi) steps.push({ id: "asi", label: "Ability scores" });
+    if (isWizardCaster) steps.push({ id: "spells", label: "Spellbook" });
+    if (invocationUnlocked) steps.push({ id: "invocation", label: "Invocation" });
+    if (pactBoonUnlocked) steps.push({ id: "pact", label: "Pact boon" });
+    steps.push({ id: "done", label: "What changed" });
+    setLevelUpChecklist(steps);
     setLevelUpPending(true);
-    setAsiPending(featureNames.some((f) => f.toLowerCase().includes("ability score improvement")));
+    setAsiPending(offersAsi);
     setAsiMode("single");
     setInvocationLevelUpPending(invocationUnlocked);
     setPactBoonLevelUpPending(pactBoonUnlocked);
     setWizardSpellbookPending(isWizardCaster);
   }
 
+  /** Writes a sheet and, when the HP formula moved (Constitution, Tough, and the like), keeps the
+   * stored max and current HP in step with it. Level-up uses this so an ASI isn't a separate
+   * "recalculate" the player has to notice. */
+  function commitSheet(next: Dnd5eSheetData) {
+    const oldStored = hpMax !== "" ? Number(hpMax) : computeHpMax(sheet);
+    const newMax = computeHpMax(next);
+    setSheet(next);
+    if (Number.isFinite(oldStored) && newMax !== oldStored) {
+      setHpMax(String(newMax));
+      if (hpCurrent !== "") {
+        const current = Number(hpCurrent);
+        if (Number.isFinite(current)) setHpCurrent(String(current + (newMax - oldStored)));
+      }
+    }
+  }
+
   function applyAsi() {
-    if (asiMode === "single") {
-      setSheet((prev) => ({
-        ...prev,
-        abilities: { ...prev.abilities, [asiChoiceA]: Math.min(20, prev.abilities[asiChoiceA] + 2) },
-      }));
-      setLevelUpMessage((prev) => `${prev ?? ""} ASI: +2 ${DND5E_ABILITY_NAMES[asiChoiceA]}.`);
-    } else if (asiMode === "double") {
-      setSheet((prev) => {
-        const abilities = { ...prev.abilities, [asiChoiceA]: Math.min(20, prev.abilities[asiChoiceA] + 1) };
-        abilities[asiChoiceB] = Math.min(20, abilities[asiChoiceB] + 1);
-        return { ...prev, abilities };
-      });
-      setLevelUpMessage(
-        (prev) => `${prev ?? ""} ASI: +1 ${DND5E_ABILITY_NAMES[asiChoiceA]}, +1 ${DND5E_ABILITY_NAMES[asiChoiceB]}.`,
-      );
-    } else {
+    if (asiMode === "feat") {
       // "Take a feat" -- open the feat picker; the chosen feat's bonuses apply automatically.
       setFeatPickerContext("asi");
       setAsiPending(false);
       return;
     }
+    const abilities = { ...sheet.abilities };
+    if (asiMode === "single") {
+      abilities[asiChoiceA] = Math.min(20, abilities[asiChoiceA] + 2);
+    } else {
+      abilities[asiChoiceA] = Math.min(20, abilities[asiChoiceA] + 1);
+      abilities[asiChoiceB] = Math.min(20, abilities[asiChoiceB] + 1);
+    }
+    commitSheet({ ...sheet, abilities });
     setAsiPending(false);
   }
 
@@ -805,10 +814,7 @@ export function Dnd5eSheet({
       prepared: false,
       atWill: gs.atWill ?? false,
     }));
-    setSheet((prev) => ({ ...prev, feats: [...prev.feats, feat], spells: [...prev.spells, ...spells] }));
-    if (featPickerContext === "asi") {
-      setLevelUpMessage((prev) => `${prev ?? ""} Feat gained${feat.name ? `: ${feat.name}` : ""}.`);
-    }
+    commitSheet({ ...sheet, feats: [...sheet.feats, feat], spells: [...sheet.spells, ...spells] });
     setFeatPickerContext(null);
   }
 
@@ -942,12 +948,11 @@ export function Dnd5eSheet({
       setSheet((prev) => ({ ...prev, hpDiceHistory: newHistory }));
       setHpMax(String(newMax));
       if (hpCurrent !== "") setHpCurrent(String(Number(hpCurrent) + delta));
+      setLevelUpHpDetail({ method, dice: diceGain, breakdown });
       setLevelUpPending(false);
-      setLevelUpMessage(
-        `Level up: +${delta} max HP (${breakdown} ${formatModifier(conMod)} CON).${levelUpReminders.length ? " " + levelUpReminders.join(" ") : ""}`,
-      );
+      setLevelUpError(null);
     } catch (err) {
-      setLevelUpMessage(err instanceof Error ? err.message : "HP roll failed");
+      setLevelUpError(err instanceof Error ? err.message : "HP roll failed");
     } finally {
       setLevelUpBusy(false);
     }
@@ -1295,6 +1300,92 @@ export function Dnd5eSheet({
     return Math.max(0, Math.min(1, current / max));
   })();
 
+  function progressionSnaps(s: Dnd5eSheetData) {
+    const customClass = customClasses.find((c) => c.name.toLowerCase() === s.class.trim().toLowerCase());
+    const entry = customClass
+      ? customClassLevelEntry((customClass.data as CustomClassData).levels, s.level)
+      : classLevelEntry(s.class, s.level);
+    const customSub = customSubclasses.find((c) => c.name.toLowerCase() === s.subclass.trim().toLowerCase());
+    const subData = customSub ? (customSub.data as CustomSubclassData) : null;
+    const pools = resolveSpendsFromPools([
+      ...martialResourcePools(entry?.martial),
+      ...classResourcePools(customClass ? (customClass.data as CustomClassData).resources : [], s),
+      ...subclassResourcePools(subData?.resources ?? [], s),
+    ]);
+    return {
+      pools: pools.map((p) => ({ label: p.label, max: p.max, note: p.note })),
+      lines: martialFeatureLines(entry?.martial),
+    };
+  }
+
+  const levelUpChoosing =
+    levelUpPending || asiPending || wizardSpellbookPending || invocationLevelUpPending || pactBoonLevelUpPending || featPickerContext === "asi";
+
+  const levelUpSummary = (() => {
+    if (!levelUpBefore) return null;
+    const beforeSnaps = progressionSnaps(levelUpBefore);
+    const afterSnaps = progressionSnaps(sheet);
+    const beforeMax = levelUpHpBefore && levelUpHpBefore.max !== "" ? Number(levelUpHpBefore.max) : computeHpMax(levelUpBefore);
+    const afterMax = hpMax !== "" ? Number(hpMax) : computeHpMax(sheet);
+    return buildLevelUpSummary({
+      before: levelUpBefore,
+      after: sheet,
+      hitDie,
+      hp: {
+        beforeMax,
+        afterMax,
+        diceGain: levelUpHpDetail?.dice,
+        method: levelUpHpDetail?.method,
+        breakdown: levelUpHpDetail?.breakdown,
+      },
+      resources: { before: beforeSnaps.pools, after: afterSnaps.pools },
+      martialLines: { before: beforeSnaps.lines, after: afterSnaps.lines },
+      pending: {
+        hp: levelUpPending,
+        asi: asiPending,
+        wizardSpells: wizardSpellbookPending,
+        invocation: invocationLevelUpPending,
+        pactBoon: pactBoonLevelUpPending,
+        feat: featPickerContext === "asi",
+      },
+    });
+  })();
+
+  const levelUpSteps = levelUpChecklist.map((step) => {
+    const pendingById: Record<string, boolean> = {
+      hp: levelUpPending,
+      asi: asiPending || featPickerContext === "asi",
+      spells: wizardSpellbookPending,
+      invocation: invocationLevelUpPending,
+      pact: pactBoonLevelUpPending,
+    };
+    const status = step.id === "done" ? (levelUpChoosing ? "upcoming" : "current") : pendingById[step.id] ? "current" : "done";
+    return { ...step, status } as const;
+  });
+
+  const levelUpAverageGain = (() => {
+    if (!levelUpPending) return null;
+    const averageDie = Math.floor(hitDie / 2) + 1;
+    const base = hpMax !== "" ? Number(hpMax) : computeHpMax(sheet);
+    const next = computeHpMax({ ...sheet, hpDiceHistory: [...sheet.hpDiceHistory, averageDie] });
+    return Number.isFinite(base) ? next - base : null;
+  })();
+
+  function dismissLevelUp() {
+    setLevelUpOpen(false);
+    setLevelUpFanfare(false);
+  }
+
+  function finishLevelUp() {
+    setLevelUpOpen(false);
+    setLevelUpFanfare(false);
+    setLevelUpBefore(null);
+    setLevelUpHpBefore(null);
+    setLevelUpHpDetail(null);
+    setLevelUpChecklist([]);
+    setLevelUpError(null);
+  }
+
   return (
     <div
       className={`dnd-sheet${playSheet ? " dnd-sheet--play" : ""}${playSheet && view === "combat" ? " is-combat" : ""}`}
@@ -1489,9 +1580,10 @@ export function Dnd5eSheet({
             value={sheet.level}
             onChange={(e) => set("level", Number(e.target.value) || 1)}
             style={numInput}
+            disabled={levelUpBefore !== null}
           />
-          {sheet.level < 20 && (
-            <button type="button" onClick={levelUp} style={{ marginLeft: "0.3rem", fontSize: "0.8rem" }}>
+          {sheet.level < 20 && !levelUpBefore && (
+            <button type="button" className="btn btn--primary" onClick={levelUp} style={{ marginLeft: "0.3rem" }}>
               Level Up
             </button>
           )}
@@ -1617,90 +1709,152 @@ export function Dnd5eSheet({
         )}
       </nav>
 
-      {levelUpPending && (
-        <div style={box}>
-          Level up! Gain HP for level {sheet.level} (d{hitDie} hit die {formatModifier(conMod)} CON):{" "}
-          <button type="button" onClick={() => resolveLevelUpHp("roll")} disabled={levelUpBusy}>
-            Roll
-          </button>{" "}
-          <button type="button" onClick={() => resolveLevelUpHp("average")} disabled={levelUpBusy}>
-            Take average ({Math.max(1, Math.floor(hitDie / 2) + 1 + conMod)})
-          </button>
+      {levelUpBefore && !levelUpOpen && (
+        <div className="level-up-resume">
+          <div>
+            <strong>{levelUpChoosing ? `Level ${sheet.level} is waiting on you` : `Level ${sheet.level} is ready`}</strong>
+            <p>
+              {levelUpChoosing
+                ? "The celebration is still open — hit points or a choice still needs you."
+                : "Open it again to read everything this level changed."}
+            </p>
+          </div>
+          <div className="level-up-resume__actions">
+            <button type="button" className="btn btn--primary" onClick={() => setLevelUpOpen(true)}>
+              {levelUpChoosing ? "Continue" : "See what changed"}
+            </button>
+            {!levelUpChoosing && (
+              <button type="button" className="btn" onClick={finishLevelUp}>
+                Dismiss
+              </button>
+            )}
+          </div>
         </div>
       )}
-      {!levelUpPending && asiPending && (
-        <div style={box}>
-          <div style={{ marginBottom: "0.4rem" }}>Ability Score Improvement — choose one:</div>
-          <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
-            <label>
-              <input
-                type="radio"
-                name="asi-mode"
-                checked={asiMode === "single"}
-                onChange={() => setAsiMode("single")}
-              />{" "}
-              +2 to one ability
-            </label>
-            {asiMode === "single" && (
-              <select value={asiChoiceA} onChange={(e) => setAsiChoiceA(e.target.value as Dnd5eAbility)}>
-                {DND5E_ABILITIES.map((a) => (
-                  <option key={a} value={a}>
-                    {DND5E_ABILITY_NAMES[a]}
-                  </option>
-                ))}
+      {levelUpOpen && levelUpSummary && (
+        <LevelUpCelebration
+          summary={levelUpSummary}
+          characterName={name}
+          accent={sheetUi.accent}
+          fanfare={levelUpFanfare}
+          steps={levelUpSteps}
+          error={levelUpError}
+          onDismiss={dismissLevelUp}
+          onFinish={finishLevelUp}
+        >
+          {levelUpPending && (
+            <div className="level-up-choice">
+              <h4>Hit points for level {sheet.level}</h4>
+              <p>
+                Your hit die is a d{hitDie}. Roll it, or take the average of {Math.floor(hitDie / 2) + 1}. Constitution ({formatModifier(conMod)}) is added either way, and only the die itself is stored — a later Constitution change rewrites max HP for every level you already have.
+                {levelUpAverageGain !== null && <> Taking the average changes max HP by {formatModifier(levelUpAverageGain)}.</>}
+              </p>
+              <div className="level-up-actions">
+                <button type="button" className="btn btn--primary" onClick={() => resolveLevelUpHp("roll")} disabled={levelUpBusy}>
+                  Roll 1d{hitDie}
+                </button>
+                <button type="button" className="btn" onClick={() => resolveLevelUpHp("average")} disabled={levelUpBusy}>
+                  Take average{levelUpAverageGain !== null ? ` (${formatModifier(levelUpAverageGain)} HP)` : ""}
+                </button>
+              </div>
+            </div>
+          )}
+          {!levelUpPending && asiPending && (
+            <div className="level-up-choice">
+              <h4>Ability Score Improvement</h4>
+              <p>
+                Add 2 to one ability, or 1 to two abilities. A score can't go above 20 this way. A feat can replace the increase, and its bonuses apply as soon as you pick it. If Constitution changes, max HP updates for every level you have, not only this one.
+              </p>
+              <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
+                <label>
+                  <input type="radio" name="asi-mode" checked={asiMode === "single"} onChange={() => setAsiMode("single")} /> +2 to one ability
+                </label>
+                {asiMode === "single" && (
+                  <select value={asiChoiceA} onChange={(e) => setAsiChoiceA(e.target.value as Dnd5eAbility)}>
+                    {DND5E_ABILITIES.map((a) => (
+                      <option key={a} value={a}>
+                        {DND5E_ABILITY_NAMES[a]} ({sheet.abilities[a]})
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+              <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap", marginTop: "0.3rem" }}>
+                <label>
+                  <input type="radio" name="asi-mode" checked={asiMode === "double"} onChange={() => setAsiMode("double")} /> +1 to two abilities
+                </label>
+                {asiMode === "double" && (
+                  <>
+                    <select value={asiChoiceA} onChange={(e) => setAsiChoiceA(e.target.value as Dnd5eAbility)}>
+                      {DND5E_ABILITIES.map((a) => (
+                        <option key={a} value={a}>
+                          {DND5E_ABILITY_NAMES[a]} ({sheet.abilities[a]})
+                        </option>
+                      ))}
+                    </select>
+                    <select value={asiChoiceB} onChange={(e) => setAsiChoiceB(e.target.value as Dnd5eAbility)}>
+                      {DND5E_ABILITIES.map((a) => (
+                        <option key={a} value={a}>
+                          {DND5E_ABILITY_NAMES[a]} ({sheet.abilities[a]})
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                )}
+              </div>
+              <div style={{ marginTop: "0.3rem" }}>
+                <label>
+                  <input type="radio" name="asi-mode" checked={asiMode === "feat"} onChange={() => setAsiMode("feat")} /> Take a feat instead
+                </label>
+              </div>
+              <button type="button" className="btn btn--primary" onClick={applyAsi} style={{ marginTop: "0.6rem" }}>
+                Confirm
+              </button>
+            </div>
+          )}
+          {!levelUpPending && wizardSpellbookPending && (
+            <div className="level-up-choice">
+              <h4>Wizard spellbook</h4>
+              <p>
+                Each wizard level adds two spells to your spellbook, of a level you can cast (up to {maxPreparableSpellLevel(sheet.class, sheet.level)}). They don't have to be prepared.
+              </p>
+              <button type="button" className="btn btn--primary" onClick={() => setWizardSpellbookPickerOpen(true)}>
+                Choose 2 spells
+              </button>
+            </div>
+          )}
+          {!levelUpPending && featPickerContext === "asi" && (
+            <div className="level-up-choice">
+              <h4>Choose a feat</h4>
+              <p>The feat list is open over this window. Its description and any bonuses are added as soon as you confirm.</p>
+            </div>
+          )}
+          {!levelUpPending && invocationLevelUpPending && (
+            <div className="level-up-choice">
+              <h4>Eldritch Invocation</h4>
+              <p>
+                You can know {expectedInvocationsKnown(sheet.level)} invocations at level {sheet.level}. The one you pick is added with its full rules text.
+              </p>
+              <button type="button" className="btn btn--primary" onClick={() => setInvocationPickerOpen(true)}>
+                Choose invocation
+              </button>
+            </div>
+          )}
+          {!levelUpPending && pactBoonLevelUpPending && (
+            <div className="level-up-choice">
+              <h4>Pact Boon</h4>
+              <p>
+                Chain widens your familiar. Blade gives you a pact weapon you can summon. Tome gives you a Book of Shadows with three cantrips from any class.
+              </p>
+              <select value={sheet.pactBoon} onChange={(e) => changePactBoon(e.target.value as Dnd5eSheetData["pactBoon"])}>
+                <option value="">Not chosen</option>
+                <option value="chain">Pact of the Chain</option>
+                <option value="blade">Pact of the Blade</option>
+                <option value="tome">Pact of the Tome</option>
               </select>
-            )}
-          </div>
-          <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap", marginTop: "0.3rem" }}>
-            <label>
-              <input
-                type="radio"
-                name="asi-mode"
-                checked={asiMode === "double"}
-                onChange={() => setAsiMode("double")}
-              />{" "}
-              +1 to two abilities
-            </label>
-            {asiMode === "double" && (
-              <>
-                <select value={asiChoiceA} onChange={(e) => setAsiChoiceA(e.target.value as Dnd5eAbility)}>
-                  {DND5E_ABILITIES.map((a) => (
-                    <option key={a} value={a}>
-                      {DND5E_ABILITY_NAMES[a]}
-                    </option>
-                  ))}
-                </select>
-                <select value={asiChoiceB} onChange={(e) => setAsiChoiceB(e.target.value as Dnd5eAbility)}>
-                  {DND5E_ABILITIES.map((a) => (
-                    <option key={a} value={a}>
-                      {DND5E_ABILITY_NAMES[a]}
-                    </option>
-                  ))}
-                </select>
-              </>
-            )}
-          </div>
-          <div style={{ marginTop: "0.3rem" }}>
-            <label>
-              <input type="radio" name="asi-mode" checked={asiMode === "feat"} onChange={() => setAsiMode("feat")} />{" "}
-              Take a feat instead
-            </label>
-          </div>
-          <button type="button" onClick={applyAsi} style={{ marginTop: "0.5rem" }}>
-            Confirm
-          </button>
-        </div>
-      )}
-      {!levelUpPending && wizardSpellbookPending && (
-        <div style={box}>
-          <div style={{ marginBottom: "0.4rem" }}>
-            Add 2 new spells to your spellbook (level {sheet.level}, up to level{" "}
-            {maxPreparableSpellLevel(sheet.class, sheet.level)}).
-          </div>
-          <button type="button" onClick={() => setWizardSpellbookPickerOpen(true)}>
-            Choose spells
-          </button>
-        </div>
+            </div>
+          )}
+        </LevelUpCelebration>
       )}
       {wizardSpellbookPickerOpen && (
         <WizardSpellbookPicker
@@ -1725,34 +1879,9 @@ export function Dnd5eSheet({
             }));
             setWizardSpellbookPending(false);
             setWizardSpellbookPickerOpen(false);
-            setLevelUpMessage((prev) => `${prev ?? ""} Added to spellbook: ${spells.map((s) => s.name).join(", ")}.`);
           }}
           onClose={() => setWizardSpellbookPickerOpen(false)}
         />
-      )}
-      {!levelUpPending && invocationLevelUpPending && (
-        <div style={box}>
-          <div style={{ marginBottom: "0.4rem" }}>New Eldritch Invocation available (level {sheet.level}).</div>
-          <button type="button" onClick={() => setInvocationPickerOpen(true)}>
-            Choose invocation
-          </button>
-        </div>
-      )}
-      {!levelUpPending && pactBoonLevelUpPending && (
-        <div style={box}>
-          <div style={{ marginBottom: "0.4rem" }}>Pact Boon unlocked (level 3) — choose one:</div>
-          <select value={sheet.pactBoon} onChange={(e) => changePactBoon(e.target.value as Dnd5eSheetData["pactBoon"])}>
-            <option value="">Not chosen</option>
-            <option value="chain">Pact of the Chain</option>
-            <option value="blade">Pact of the Blade</option>
-            <option value="tome">Pact of the Tome</option>
-          </select>
-        </div>
-      )}
-      {levelUpMessage && (
-        <div style={box}>
-          <small>{levelUpMessage}</small>
-        </div>
       )}
 
       {sheet.uiVariant === "roll20" && (<>
