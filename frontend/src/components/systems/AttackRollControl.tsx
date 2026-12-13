@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
-import type { DiceRoll, RollMode } from "shared";
-import { naturalD20, critFormula, critDamageFormula, d20Formula } from "shared";
+import type { ConditionSource, DiceRoll, RollMode } from "shared";
+import { naturalD20, critFormula, critDamageFormula, d20Formula, resolveD20Modifier, withRollReason } from "shared";
 import { RollModeSelect } from "./RollModeSelect";
+import { RollTags } from "./RollTags";
 import { useDiceRoll } from "../../dice/DiceRollContext";
 
 type Phase = "idle" | "rolling" | "done";
@@ -42,6 +43,7 @@ export function AttackRollControl({
   // like the feat's other flat fields.
   optionalModifiers = [],
   onHit,
+  conditionSource,
 }: {
   name: string;
   attackBonus: number;
@@ -62,6 +64,8 @@ export function AttackRollControl({
    * -- lets the sheet consume any consumption: "once" effects. Never called on a Miss, matching
    * Wrathful Smite's own text ("if you don't hit... the spell isn't wasted"). */
   onHit?: () => void;
+  /** Active conditions, exhaustion, and armor. Omitted for creatures that don't use the PC sheet. */
+  conditionSource?: ConditionSource;
 }) {
   const { session, setSessionActions } = useDiceRoll();
   const [phase, setPhase] = useState<Phase>("idle");
@@ -72,6 +76,8 @@ export function AttackRollControl({
   const [checkedModifiers, setCheckedModifiers] = useState<Set<string>>(new Set());
   // Same per-roll scoping as checkedModifiers: a fresh mount never inherits the last roll's mode.
   const [rollMode, setRollMode] = useState<RollMode>("normal");
+  const attackMod = conditionSource ? resolveD20Modifier(conditionSource, { kind: "attack" }, rollMode) : null;
+  const attackMode = attackMod?.mode ?? rollMode;
   const activeModifiers = optionalModifiers.filter((m) => checkedModifiers.has(m.id));
   const activePenalty = activeModifiers.reduce((sum, m) => sum + m.attackPenalty, 0);
   const activeDamageBonus = activeModifiers.reduce((sum, m) => sum + m.damageBonus, 0);
@@ -111,8 +117,11 @@ export function AttackRollControl({
       await session(campaignId, `${name || "Attack"}`, async (scopedRoll) => {
         scopedRollRef.current = scopedRoll;
 
-        const formula = d20Formula(rollMode, attackBonus - activePenalty, extraAttackDice);
-        const attackRoll = await scopedRoll(formula, `${name || "Attack"} attack roll`);
+        const formula = d20Formula(attackMode, attackBonus - activePenalty, extraAttackDice);
+        const attackRoll = await scopedRoll(
+          formula,
+          withRollReason(`${name || "Attack"} attack roll`, attackMod?.tags ?? []),
+        );
 
         if (!damageDice) {
           setPhase("done");
@@ -170,6 +179,7 @@ export function AttackRollControl({
       </button>
       {" "}
       <RollModeSelect value={rollMode} onChange={setRollMode} />
+      {attackMod && <RollTags tags={attackMod.tags} />}
       {error && <span style={{ color: "var(--danger)", marginLeft: "0.5rem" }}>{error}</span>}
       {damageType && <small style={{ marginLeft: "0.5rem", color: "var(--text-dim)" }}>({damageType})</small>}
       {optionalModifiers.map((m) => (

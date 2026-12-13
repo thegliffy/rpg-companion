@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import type { CustomContent, CustomMonsterData, Dnd5eSheetData, SrdBeast } from "shared";
-import { SRD_BEASTS, findBeast, wildShapeEligible, maxWildShapeCR, formatCR, customMonsterToSrdShape } from "shared";
+import { SRD_BEASTS, findBeast, wildShapeEligible, maxWildShapeCR, formatCR, customMonsterToSrdShape, adjustedMovementSpeed, conditionSourceFromSheet, movementAdjustment } from "shared";
 import { AttackRollControl } from "./AttackRollControl";
+import { RollTags } from "./RollTags";
 import { useCustomContent } from "../../hooks/useCustomContent";
 import { panel as box } from "../../styles";
 
@@ -34,10 +35,10 @@ function customMonsterToBeast(item: CustomContent): SrdBeast {
   };
 }
 
-function speedText(speed: Record<string, number | undefined>): string {
+function speedText(speed: Record<string, number | undefined>, source: ReturnType<typeof conditionSourceFromSheet>): string {
   return Object.entries(speed)
     .filter(([, v]) => v)
-    .map(([k, v]) => `${k} ${v} ft`)
+    .map(([k, v]) => `${k} ${adjustedMovementSpeed(v ?? 0, source)} ft`)
     .join(", ");
 }
 
@@ -161,7 +162,10 @@ export function WildShapePanel({
               / {sheet.wildShape.hpMax} <small style={{ color: "var(--text-muted)" }}>({activeBeast.hitDice})</small>
             </span>
             <span>Speed</span>
-            <span>{speedText(activeBeast.speed)}</span>
+            <span>
+              {speedText(activeBeast.speed, conditionSourceFromSheet(sheet))}
+              <RollTags tags={movementAdjustment(conditionSourceFromSheet(sheet)).tags} />
+            </span>
             <span>Passive Perception</span>
             <span>{activeBeast.passivePerception}</span>
             <span>STR / DEX / CON</span>
@@ -188,6 +192,7 @@ export function WildShapePanel({
                     damageDice={atk.damageDice}
                     damageType={atk.damageType}
                     campaignId={campaignId}
+                    conditionSource={conditionSourceFromSheet(sheet)}
                   />
                 </div>
               ))}

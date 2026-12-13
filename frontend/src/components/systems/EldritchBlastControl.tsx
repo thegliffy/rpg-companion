@@ -1,7 +1,8 @@
 import { useState } from "react";
-import type { EldritchBlastProfile, RollMode } from "shared";
-import { naturalD20, critFormula, d20Formula } from "shared";
+import type { ConditionSource, EldritchBlastProfile, RollMode } from "shared";
+import { naturalD20, critFormula, d20Formula, resolveD20Modifier, withRollReason } from "shared";
 import { RollModeSelect } from "./RollModeSelect";
+import { RollTags } from "./RollTags";
 import { useDiceRoll } from "../../dice/DiceRollContext";
 
 interface ExtraDamage {
@@ -31,6 +32,7 @@ export function EldritchBlastControl({
   // extraDamage entries append as extra per-beam rolls unconditionally, same as the base damage.
   extraAttackDice = [],
   extraDamage = [],
+  conditionSource,
 }: {
   profile: EldritchBlastProfile;
   spellAttackBonus: number | null;
@@ -38,22 +40,26 @@ export function EldritchBlastControl({
   critThreshold?: number;
   extraAttackDice?: string[];
   extraDamage?: ExtraDamage[];
+  /** Active conditions and exhaustion. Each beam is an attack roll. */
+  conditionSource?: ConditionSource;
 }) {
   const { session } = useDiceRoll();
   const [rolling, setRolling] = useState(false);
   const [rollMode, setRollMode] = useState<RollMode>("normal");
+  const attackMod = conditionSource ? resolveD20Modifier(conditionSource, { kind: "attack" }, rollMode) : null;
   const [error, setError] = useState<string | null>(null);
 
   async function cast() {
     setRolling(true);
     setError(null);
     try {
-      const attackFormula = d20Formula(rollMode, spellAttackBonus ?? 0, extraAttackDice);
+      const attackFormula = d20Formula(attackMod?.mode ?? rollMode, spellAttackBonus ?? 0, extraAttackDice);
+      const attackLabel = withRollReason("attack", attackMod?.tags ?? []);
       // Every beam's attack + damage joins one session/modal (#138) rather than popping a dialog
       // per beam -- each beam still crits independently (#145).
       await session(campaignId, `Eldritch Blast (${profile.beams} beam${profile.beams > 1 ? "s" : ""})`, async (roll) => {
         for (let i = 0; i < profile.beams; i++) {
-          const attack = await roll(attackFormula, `Beam ${i + 1} attack`);
+          const attack = await roll(attackFormula, `Beam ${i + 1} ${attackLabel}`);
           const natural = naturalD20(attack.detail);
           const isCrit = natural !== null && natural >= critThreshold;
           const damageFormula = isCrit ? critFormula(profile.damageDice) : profile.damageDice;
@@ -78,6 +84,7 @@ export function EldritchBlastControl({
         Cast Eldritch Blast ({profile.beams} beam{profile.beams > 1 ? "s" : ""})
       </button>{" "}
       <RollModeSelect value={rollMode} onChange={setRollMode} />{" "}
+      {attackMod && <RollTags tags={attackMod.tags} />}{" "}
       <small style={{ color: "var(--text-muted)" }}>
         {profile.rangeFeet} ft · {profile.damageDice} force per beam
         {profile.agonizing ? " (Agonizing Blast)" : ""}

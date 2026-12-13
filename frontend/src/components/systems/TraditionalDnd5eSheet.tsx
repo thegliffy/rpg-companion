@@ -18,12 +18,19 @@ import {
   formatClassBreakdown,
   formatHitDicePools,
   proficiencyBonus,
+  initiativeBonus,
   spellSaveDC,
   spellAttackBonus,
   attackBonus,
   featBonusTotal,
   totalInventoryWeight,
   conditionTags,
+  effectiveSpeed,
+  conditionSourceFromSheet,
+  movementAdjustment,
+  adjustHpMax,
+  resolveD20Modifier,
+  situationalConditionNotes,
 } from "shared";
 import * as charactersApi from "../../api/characters";
 import "./traditional-sheet.css";
@@ -47,6 +54,12 @@ export function TraditionalDnd5eSheet({
   const saveDC = spellSaveDC(sheet);
   const spellAtk = spellAttackBonus(sheet);
   const conditions = conditionTags(sheet);
+  const source = conditionSourceFromSheet(sheet);
+  const speedTags = movementAdjustment(source).tags;
+  const hpAdjusted = character.hpMax != null ? adjustHpMax(character.hpMax, sheet.exhaustionLevel) : null;
+  const shownHpCurrent =
+    character.hpCurrent != null && hpAdjusted?.tag ? Math.min(character.hpCurrent, hpAdjusted.max) : character.hpCurrent;
+  const notes = situationalConditionNotes(sheet.conditions, sheet.exhaustionLevel);
   const listedSpells = sheet.spells
     .slice()
     .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
@@ -164,13 +177,21 @@ export function TraditionalDnd5eSheet({
               </div>
               <div className="ts-stat-cell">
                 <div className="ts-value">
-                  {formatModifier(abilityModifier(effectiveAbilityScore(sheet, "dex")))}
+                  {formatModifier(initiativeBonus(sheet))}
                 </div>
                 <div className="ts-label">Initiative</div>
+                {resolveD20Modifier(source, { kind: "initiative" }).tags.length > 0 && (
+                  <div className="ts-muted" style={{ fontSize: "0.68rem" }}>
+                    {resolveD20Modifier(source, { kind: "initiative" }).tags.join(", ")}
+                  </div>
+                )}
               </div>
               <div className="ts-stat-cell">
-                <div className="ts-value">{sheet.speed}</div>
+                <div className="ts-value">{effectiveSpeed(sheet)}</div>
                 <div className="ts-label">Speed (ft)</div>
+                {speedTags.length > 0 && (
+                  <div className="ts-muted" style={{ fontSize: "0.68rem" }}>{speedTags.join(", ")}</div>
+                )}
               </div>
             </div>
             {acBreakdown && (
@@ -181,9 +202,15 @@ export function TraditionalDnd5eSheet({
             <div className="ts-hp-block">
               <div className="ts-stat-cell">
                 <div className="ts-value">
-                  {character.hpCurrent ?? "—"} / {character.hpMax ?? "—"}
+                  {shownHpCurrent ?? "—"} / {hpAdjusted?.max ?? character.hpMax ?? "—"}
                 </div>
                 <div className="ts-label">Hit points</div>
+                {hpAdjusted?.tag && (
+                  <div className="ts-muted" style={{ fontSize: "0.68rem" }}>
+                    {hpAdjusted.tag}
+                    {character.hpMax != null ? ` (base ${character.hpMax})` : ""}
+                  </div>
+                )}
               </div>
               <div className="ts-stat-cell">
                 <div className="ts-value">
@@ -202,6 +229,11 @@ export function TraditionalDnd5eSheet({
                 <strong>Conditions:</strong> {conditions.join(", ")}
               </p>
             )}
+            {notes.map((note) => (
+              <p key={note} className="ts-muted" style={{ margin: "0.25rem 0 0", fontSize: "0.72rem" }}>
+                {note}
+              </p>
+            ))}
           </section>
 
           <section className="ts-panel">
@@ -244,15 +276,19 @@ export function TraditionalDnd5eSheet({
         <div className="ts-col">
           <section className="ts-panel">
             <h2>Skills</h2>
-            {DND5E_SKILLS.map((s) => (
-              <div key={s.id} className="ts-skill-row">
-                <span className="ts-mark">{isSkillProficient(sheet, s.id) ? "●" : "○"}</span>
-                <strong>{formatModifier(skillBonus(sheet, s.id))}</strong>
-                <span>
-                  {s.name} <span className="ts-muted">({s.ability.toUpperCase()})</span>
-                </span>
-              </div>
-            ))}
+            {DND5E_SKILLS.map((s) => {
+              const skillTags = resolveD20Modifier(source, { kind: "skill", skillId: s.id }).tags;
+              return (
+                <div key={s.id} className="ts-skill-row">
+                  <span className="ts-mark">{isSkillProficient(sheet, s.id) ? "●" : "○"}</span>
+                  <strong>{formatModifier(skillBonus(sheet, s.id))}</strong>
+                  <span>
+                    {s.name} <span className="ts-muted">({s.ability.toUpperCase()})</span>
+                    {skillTags.length > 0 && <span className="ts-muted"> · {skillTags.join(", ")}</span>}
+                  </span>
+                </div>
+              );
+            })}
             <h3>Passive scores</h3>
             <p style={{ margin: 0, fontSize: "0.78rem" }}>
               Perception {passiveScore(sheet, "perception")} · Investigation{" "}
@@ -391,11 +427,15 @@ export function TraditionalDnd5eSheet({
 
 function SaveRow({ sheet, ability }: { sheet: Dnd5eSheetData; ability: Dnd5eAbility }) {
   const proficient = sheet.saveProficiencies.includes(ability);
+  const saveTags = resolveD20Modifier(conditionSourceFromSheet(sheet), { kind: "save", ability }).tags;
   return (
     <div className="ts-save-row">
       <span className="ts-mark">{proficient ? "●" : "○"}</span>
       <strong>{formatModifier(saveBonus(sheet, ability))}</strong>
-      <span>{DND5E_ABILITY_NAMES[ability]}</span>
+      <span>
+        {DND5E_ABILITY_NAMES[ability]}
+        {saveTags.length > 0 && <span className="ts-muted"> · {saveTags.join(", ")}</span>}
+      </span>
     </div>
   );
 }
