@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
-import type { Dnd5eSheetData } from "shared";
-import { SRD_SPELLS, maxPreparableSpellLevel, maxPreparedSpells, usesSpellbook, normalizeClassId } from "shared";
+import type { CustomContent, Dnd5eSheetData, SrdSpell } from "shared";
+import { SRD_SPELLS, maxPreparableSpellLevel, maxPreparedSpells, usesSpellbook, normalizeClassId, customSpellToSrdShape } from "shared";
 import { modalOverlay as overlayStyle, modalDialog } from "../../styles";
-const dialogStyle = { ...modalDialog, width: "min(600px, 92vw)" };
+import { SpellRulesText } from "./SpellRulesText";
+const dialogStyle = { ...modalDialog, width: "min(720px, 94vw)" };
 
 interface Candidate {
   id: string;
@@ -17,6 +18,7 @@ export function PrepareSpellsModal({
   onConfirm,
   onClose,
   extraSpellIds = new Set<string>(),
+  customSpells = [],
 }: {
   sheet: Dnd5eSheetData;
   onConfirm: (spells: Dnd5eSheetData["spells"]) => void;
@@ -25,6 +27,8 @@ export function PrepareSpellsModal({
   // `classes` not naming the class. Ignored for spellbook casters, whose candidates are their
   // own book rather than the class list.
   extraSpellIds?: Set<string>;
+  /** Homebrew spells in a wizard's book, so their descriptions resolve the same way SRD spells do. */
+  customSpells?: CustomContent[];
 }) {
   const cap = maxPreparedSpells(sheet);
   const isSpellbookCaster = usesSpellbook(sheet.class);
@@ -56,6 +60,20 @@ export function PrepareSpellsModal({
     sheet.spells.filter((s) => s.level >= 1 && s.prepared).map((s) => (isSpellbookCaster ? s.id : (s.srdId ?? s.id))),
   );
   const [selected, setSelected] = useState<Set<string>>(alreadyPrepared);
+
+  const rulesById = useMemo(() => {
+    const map = new Map<string, SrdSpell>();
+    for (const spell of SRD_SPELLS) map.set(spell.id, spell);
+    for (const item of customSpells) {
+      const shaped = customSpellToSrdShape(item);
+      map.set(shaped.id, shaped);
+    }
+    return map;
+  }, [customSpells]);
+
+  function rulesFor(c: Candidate): SrdSpell | undefined {
+    return rulesById.get(c.srdId ?? c.id);
+  }
 
   const byLevel = useMemo(() => {
     const groups = new Map<number, Candidate[]>();
@@ -121,16 +139,20 @@ export function PrepareSpellsModal({
             <div style={{ fontWeight: "bold", borderBottom: "1px solid var(--border-subtle)" }}>Level {level}</div>
             {spells.map((c) => {
               const key = keyFor(c);
+              const rules = rulesFor(c);
               return (
-                <label key={c.id} style={{ display: "flex", alignItems: "center", gap: "0.4rem", padding: "0.15rem 0" }}>
-                  <input
-                    type="checkbox"
-                    checked={selected.has(key)}
-                    disabled={!selected.has(key) && selected.size >= cap}
-                    onChange={() => toggle(key)}
-                  />
-                  <span>{c.name}</span>
-                </label>
+                <div key={c.id} className="spell-pick">
+                  <label className="spell-pick__choice">
+                    <input
+                      type="checkbox"
+                      checked={selected.has(key)}
+                      disabled={!selected.has(key) && selected.size >= cap}
+                      onChange={() => toggle(key)}
+                    />
+                    <span className="spell-pick__name">{c.name}</span>
+                  </label>
+                  {rules && <SpellRulesText spell={rules} mode="picker" />}
+                </div>
               );
             })}
           </div>

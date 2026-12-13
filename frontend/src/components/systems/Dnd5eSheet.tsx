@@ -142,6 +142,7 @@ import {
   SHEET_LAYOUT_IDS,
   sheetUiForClass,
 } from "shared";
+import { spellComponentMark, withSpellRules } from "shared/spell-rules";
 import * as charactersApi from "../../api/characters";
 import { useDiceRoll } from "../../dice/DiceRollContext";
 import { useAuth } from "../../context/AuthContext";
@@ -149,6 +150,7 @@ import { useCustomContent } from "../../hooks/useCustomContent";
 import { CharacterPortrait } from "../CharacterPortrait";
 import { DiceRoller } from "../DiceRoller";
 import { SpellCastControl } from "./SpellCastControl";
+import { SpellRulesText } from "./SpellRulesText";
 import { EldritchBlastControl } from "./EldritchBlastControl";
 import { AttackRollControl } from "./AttackRollControl";
 import { SpellPickerModal } from "./SpellPickerModal";
@@ -165,6 +167,7 @@ import { CollapsibleSection } from "./CollapsibleSection";
 import { panel as box, card, cardRaised, badge } from "../../styles";
 import { LevelUpCelebration } from "./LevelUpCelebration";
 import "./sheet-play.css";
+import "./spell-rules.css";
 
 const numInput: React.CSSProperties = { width: "3.5rem", textAlign: "center" };
 
@@ -3702,8 +3705,9 @@ export function Dnd5eSheet({
           // Leveled spells, Eldritch Blast (scales by beams) and compound dice pass through
           // untouched -- see scaledCantripDamage.
           const srdSpell = baseSrdSpell
-            ? { ...baseSrdSpell, damageDice: scaledCantripDamage(baseSrdSpell, sheet.level) }
+            ? { ...withSpellRules(baseSrdSpell), damageDice: scaledCantripDamage(baseSrdSpell, sheet.level) }
             : undefined;
+          const componentMark = srdSpell ? spellComponentMark(srdSpell) : undefined;
           const isCustom = !sp.srdId;
           const effectiveAbility = sp.abilityOverride ?? sheet.spellcastingAbility;
           const effectiveAtkBonus = spellAttackBonusForAbility(sheet, effectiveAbility);
@@ -3814,6 +3818,9 @@ export function Dnd5eSheet({
               {srdSpell && (
                 <div style={{ fontSize: "0.85rem", color: "var(--text-muted)", marginTop: "0.2rem" }}>
                   {srdSpell.school} · {srdSpell.castingTime} · {srdSpell.range} · {srdSpell.duration}
+                  {componentMark && <> · {componentMark}</>}
+                  {srdSpell.ritual && <> · ritual</>}
+                  {srdSpell.concentration && <> · concentration</>}
                   {srdSpell.saveAbility && (
                     <>
                       {" "}
@@ -3831,9 +3838,7 @@ export function Dnd5eSheet({
                   )}
                 </div>
               )}
-              {srdSpell?.description && (
-                <div style={{ fontSize: "0.85rem", color: "var(--text-muted)", marginTop: "0.1rem" }}>{srdSpell.description}</div>
-              )}
+              {srdSpell && <SpellRulesText spell={srdSpell} mode="sheet" />}
               {srdSpell?.id === "eldritch-blast" ? (
                 <EldritchBlastControl
                   key={`eb-${effectiveAbility}`}
@@ -3973,6 +3978,7 @@ export function Dnd5eSheet({
       {prepareSpellsOpen && (
         <PrepareSpellsModal
           sheet={sheet}
+          customSpells={customSpells}
           extraSpellIds={subclassExtraSpellIds}
           onConfirm={(spells) => {
             set("spells", spells);

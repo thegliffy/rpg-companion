@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import type { SystemId, Dnd5eAbility } from "shared";
 import type { CustomRaceData, CustomSubraceData, CustomBackgroundData, EquipmentEntry, EquipmentChoice, ClassStartingEquipment } from "shared";
 import {
@@ -38,8 +38,12 @@ import {
 import * as charactersApi from "../api/characters";
 import { useDiceRoll } from "../dice/DiceRollContext";
 import { useCustomContent } from "../hooks/useCustomContent";
-import { WizardSpellbookPicker, type PickedSpell } from "../components/systems/WizardSpellbookPicker";
+import type { PickedSpell } from "../components/systems/WizardSpellbookPicker";
 import { cardRaised } from "../styles";
+
+const WizardSpellbookPicker = lazy(() =>
+  import("../components/systems/WizardSpellbookPicker").then((m) => ({ default: m.WizardSpellbookPicker })),
+);
 
 type StatMethod = "roll" | "array" | "pointbuy" | "manual";
 
@@ -1698,18 +1702,20 @@ export function CharacterCreationWizard({
             {spellbookSpells.length > 0 ? "Change spells" : "Choose spells"}
           </button>
           {spellbookPickerOpen && (
-            <WizardSpellbookPicker
-              title="Choose 6 first-level spells for your spellbook"
-              requiredCount={6}
-              maxLevel={1}
-              onlyLevel={1}
-              excludeIds={[]}
-              onConfirm={(spells) => {
-                setSpellbookSpells(spells);
-                setSpellbookPickerOpen(false);
-              }}
-              onClose={() => setSpellbookPickerOpen(false)}
-            />
+            <Suspense fallback={<p>Loading spells…</p>}>
+              <WizardSpellbookPicker
+                title="Choose 6 first-level spells for your spellbook"
+                requiredCount={6}
+                maxLevel={1}
+                onlyLevel={1}
+                excludeIds={[]}
+                onConfirm={(spells) => {
+                  setSpellbookSpells(spells);
+                  setSpellbookPickerOpen(false);
+                }}
+                onClose={() => setSpellbookPickerOpen(false)}
+              />
+            </Suspense>
           )}
           <p>
             <button onClick={() => setStep("abilities")}>Back</button>{" "}
@@ -1736,19 +1742,21 @@ export function CharacterCreationWizard({
             {warlockCantrips.length > 0 ? "Change cantrips" : "Choose cantrips"}
           </button>
           {warlockCantripPickerOpen && (
-            <WizardSpellbookPicker
-              title={`Choose ${warlockCantripsExpected} Warlock cantrip${warlockCantripsExpected === 1 ? "" : "s"}`}
-              requiredCount={warlockCantripsExpected}
-              maxLevel={0}
-              onlyLevel={0}
-              classId="warlock"
-              excludeIds={[]}
-              onConfirm={(spells) => {
-                setWarlockCantrips(spells);
-                setWarlockCantripPickerOpen(false);
-              }}
-              onClose={() => setWarlockCantripPickerOpen(false)}
-            />
+            <Suspense fallback={<p>Loading spells…</p>}>
+              <WizardSpellbookPicker
+                title={`Choose ${warlockCantripsExpected} Warlock cantrip${warlockCantripsExpected === 1 ? "" : "s"}`}
+                requiredCount={warlockCantripsExpected}
+                maxLevel={0}
+                onlyLevel={0}
+                classId="warlock"
+                excludeIds={[]}
+                onConfirm={(spells) => {
+                  setWarlockCantrips(spells);
+                  setWarlockCantripPickerOpen(false);
+                }}
+                onClose={() => setWarlockCantripPickerOpen(false)}
+              />
+            </Suspense>
           )}
 
           {level >= 3 && (

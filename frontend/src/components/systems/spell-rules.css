@@ -1,0 +1,104 @@
+.spell-pick {
+  padding: 0.35rem 0 0.45rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.spell-pick__choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+}
+
+.spell-pick__name {
+  flex: 1;
+}
+
+.spell-pick__school {
+  color: var(--text-muted);
+}
+
+.spell-pick__homebrew {
+  color: var(--warning);
+}
+
+.spell-rules {
+  margin: 0.15rem 0 0.15rem 1.5rem;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.spell-rules--sheet {
+  margin-left: 0;
+}
+
+.spell-rules > summary {
+  cursor: pointer;
+  color: var(--text);
+  font-size: 0.8rem;
+}
+
+.spell-rules__preview {
+  color: var(--text-muted);
+  font-weight: 400;
+  margin-left: 0.4rem;
+}
+
+.spell-rules[open] > summary .spell-rules__preview {
+  display: none;
+}
+
+.spell-rules__body {
+  margin-top: 0.35rem;
+  max-width: 68ch;
+}
+
+.spell-rules__meta,
+.spell-rules__heading,
+.spell-rules__higher,
+.spell-rules__prose p {
+  margin: 0 0 0.4rem;
+}
+
+.spell-rules__meta {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.spell-rules__prose ul {
+  margin: 0 0 0.45rem;
+  padding-left: 1.2rem;
+}
+
+.spell-rules table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.78rem;
+  margin: 0 0 0.45rem;
+}
+
+.spell-rules th,
+.spell-rules td {
+  border: 1px solid var(--border);
+  padding: 0.15rem 0.4rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+/* Printed sheets include the full rules, not only the collapsed summary. */
+@media print {
+  .spell-rules > summary .spell-rules__preview {
+    display: none;
+  }
+
+  .spell-rules > .spell-rules__body {
+    display: block !important;
+  }
+}
+
+.traditional-sheet .ts-spell {
+  margin-bottom: 0.45rem;
+}
+
+.traditional-sheet .ts-spell-meta {
+  font-size: 0.78rem;
+}

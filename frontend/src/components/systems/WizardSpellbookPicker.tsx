@@ -1,7 +1,9 @@
 import { useMemo, useState } from "react";
 import { SRD_SPELLS } from "shared";
 import { modalOverlay as overlayStyle, modalDialog } from "../../styles";
-const dialogStyle = { ...modalDialog, width: "min(600px, 92vw)" };
+import { SpellRulesText } from "./SpellRulesText";
+import "./spell-rules.css";
+const dialogStyle = { ...modalDialog, width: "min(720px, 94vw)" };
 
 export interface PickedSpell {
   id: string;
@@ -92,16 +94,19 @@ export function WizardSpellbookPicker({
           <div key={level} style={{ marginBottom: "0.75rem" }}>
             <div style={{ fontWeight: "bold", borderBottom: "1px solid var(--border-subtle)" }}>{level === 0 ? "Cantrips" : `Level ${level}`}</div>
             {spells.map((s) => (
-              <label key={s.id} style={{ display: "flex", alignItems: "center", gap: "0.4rem", padding: "0.15rem 0" }}>
-                <input
-                  type="checkbox"
-                  checked={!!selected[s.id]}
-                  disabled={!selected[s.id] && count >= requiredCount}
-                  onChange={() => toggle({ id: s.id, name: s.name, level: s.level })}
-                />
-                <span style={{ flex: 1 }}>{s.name}</span>
-                <small style={{ color: "var(--text-muted)" }}>{s.school}</small>
-              </label>
+              <div key={s.id} className="spell-pick">
+                <label className="spell-pick__choice">
+                  <input
+                    type="checkbox"
+                    checked={!!selected[s.id]}
+                    disabled={!selected[s.id] && count >= requiredCount}
+                    onChange={() => toggle({ id: s.id, name: s.name, level: s.level })}
+                  />
+                  <span className="spell-pick__name">{s.name}</span>
+                  <small className="spell-pick__school">{s.school}</small>
+                </label>
+                <SpellRulesText spell={s} mode="picker" />
+              </div>
             ))}
           </div>
         ))}

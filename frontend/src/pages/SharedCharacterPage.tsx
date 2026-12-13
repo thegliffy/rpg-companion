@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import type { Character } from "shared";
 import {
   dnd5eSheetSchema,
   DND5E_ABILITIES,
   DND5E_ABILITY_NAMES,
   DND5E_SKILLS,
+  SRD_SPELLS,
   abilityModifier,
   effectiveAbilityScore,
   effectiveAC,
@@ -19,6 +20,11 @@ import {
 } from "shared";
 import * as charactersApi from "../api/characters";
 import { cardRaised as box } from "../styles";
+import "../components/systems/spell-rules.css";
+
+const SpellRulesText = lazy(() =>
+  import("../components/systems/SpellRulesText").then((m) => ({ default: m.SpellRulesText })),
+);
 
 /**
  * Public, read-only view of a shared character -- reached via /c/:token, bypassing auth entirely
@@ -157,11 +163,20 @@ function SharedDnd5e({ character, token }: { character: Character; token: string
             Spell save DC <strong>{saveDC ?? "—"}</strong> · Spell attack{" "}
             <strong>{atkBonus !== null ? formatModifier(atkBonus) : "—"}</strong>
           </p>
-          {sheet.spells.map((sp) => (
-            <div key={sp.id} style={{ fontSize: "0.9rem" }}>
-              {sp.name} <small style={{ color: "var(--text-muted)" }}>({sp.level === 0 ? "cantrip" : `level ${sp.level}`})</small>
-            </div>
-          ))}
+          <Suspense fallback={null}>
+            {sheet.spells.map((sp) => {
+              const srd = sp.srdId ? SRD_SPELLS.find((s) => s.id === sp.srdId) : undefined;
+              return (
+                <div key={sp.id} style={{ fontSize: "0.9rem", marginBottom: "0.35rem" }}>
+                  {sp.name}{" "}
+                  <small style={{ color: "var(--text-muted)" }}>
+                    ({sp.level === 0 ? "cantrip" : `level ${sp.level}`})
+                  </small>
+                  {srd && <SpellRulesText spell={srd} mode="sheet" />}
+                </div>
+              );
+            })}
+          </Suspense>
         </div>
       )}
 

@@ -1,10 +1,11 @@
 import { useState } from "react";
-import type { Character, Dnd5eSheetData, Dnd5eAbility } from "shared";
+import type { Character, CustomContent, Dnd5eSheetData, Dnd5eAbility, SrdSpell } from "shared";
 import {
   dnd5eSheetSchema,
   DND5E_ABILITIES,
   DND5E_ABILITY_NAMES,
   DND5E_SKILLS,
+  SRD_SPELLS,
   abilityModifier,
   effectiveAbilityScore,
   effectiveAC,
@@ -25,6 +26,7 @@ import {
   featBonusTotal,
   totalInventoryWeight,
   conditionTags,
+  customSpellToSrdShape,
   effectiveSpeed,
   conditionSourceFromSheet,
   movementAdjustment,
@@ -32,8 +34,20 @@ import {
   resolveD20Modifier,
   situationalConditionNotes,
 } from "shared";
+import { spellComponentMark, withSpellRules } from "shared/spell-rules";
 import * as charactersApi from "../../api/characters";
+import { useCustomContent } from "../../hooks/useCustomContent";
+import { SpellRulesText } from "./SpellRulesText";
 import "./traditional-sheet.css";
+import "./spell-rules.css";
+
+function rulesForListedSpell(spell: { srdId?: string }, customSpells: CustomContent[]): SrdSpell | undefined {
+  if (!spell.srdId) return undefined;
+  const srd = SRD_SPELLS.find((s) => s.id === spell.srdId);
+  if (srd) return withSpellRules(srd);
+  const custom = customSpells.find((c) => `custom-${c.id}` === spell.srdId);
+  return custom ? customSpellToSrdShape(custom) : undefined;
+}
 
 export function TraditionalDnd5eSheet({
   character,
@@ -47,6 +61,7 @@ export function TraditionalDnd5eSheet({
   // default -- the sheet's own edit view (Dnd5eSheet.tsx) already does this; a raw cast left every
   // array/object field `undefined` on an old row, throwing on the very first .map()/spread below.
   const sheet = dnd5eSheetSchema.parse(character.sheetData ?? {});
+  const { spells: customSpells } = useCustomContent();
   const [portraitOk, setPortraitOk] = useState(true);
   const prof = proficiencyBonus(sheet.level);
   const ac = effectiveAC(sheet);
@@ -322,16 +337,31 @@ export function TraditionalDnd5eSheet({
             <SpellSlots sheet={sheet} />
             {listedSpells.length > 0 ? (
               <div className="ts-spell-list">
-                {listedSpells.map((sp) => (
-                  <div key={sp.id}>
-                    <strong>{sp.name || "—"}</strong>{" "}
-                    <span className="ts-muted">
-                      ({sp.level === 0 ? "cantrip" : `L${sp.level}`}
-                      {sp.atWill ? ", at will" : ""}
-                      {sp.level > 0 && !sp.atWill ? (sp.prepared ? ", prepared" : ", not prepared") : ""})
-                    </span>
-                  </div>
-                ))}
+                {listedSpells.map((sp) => {
+                  const rules = rulesForListedSpell(sp, customSpells);
+                  const components = rules ? spellComponentMark(rules) : undefined;
+                  return (
+                    <div key={sp.id} className="ts-spell">
+                      <div>
+                        <strong>{sp.name || "—"}</strong>{" "}
+                        <span className="ts-muted">
+                          ({sp.level === 0 ? "cantrip" : `L${sp.level}`}
+                          {sp.atWill ? ", at will" : ""}
+                          {sp.level > 0 && !sp.atWill ? (sp.prepared ? ", prepared" : ", not prepared") : ""})
+                        </span>
+                      </div>
+                      {rules && (
+                        <div className="ts-muted ts-spell-meta">
+                          {rules.school} · {rules.castingTime} · {rules.range} · {rules.duration}
+                          {components ? ` · ${components}` : ""}
+                          {rules.ritual ? " · ritual" : ""}
+                          {rules.concentration ? " · concentration" : ""}
+                        </div>
+                      )}
+                      {rules && <SpellRulesText spell={rules} mode="sheet" />}
+                    </div>
+                  );
+                })}
               </div>
             ) : (
               <p className="ts-muted">No spells listed.</p>

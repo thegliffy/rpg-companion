@@ -2,7 +2,8 @@ import { useMemo, useState } from "react";
 import type { CustomContent, Dnd5eSheetData } from "shared";
 import { SRD_SPELLS, DND5E_CLASSES, casterTypeForClass, maxPreparableSpellLevel, customSpellToSrdShape } from "shared";
 import { modalOverlay as overlayStyle, modalDialog } from "../../styles";
-const dialogStyle = { ...modalDialog, width: "min(600px, 92vw)" };
+import { SpellRulesText } from "./SpellRulesText";
+const dialogStyle = { ...modalDialog, width: "min(720px, 94vw)" };
 
 export function SpellPickerModal({
   characterClass,
@@ -130,19 +131,22 @@ export function SpellPickerModal({
               {level === 0 ? "Cantrips" : `Level ${level}`}
             </div>
             {spells.map((s) => (
-              <label key={s.id} style={{ display: "flex", alignItems: "center", gap: "0.4rem", padding: "0.15rem 0" }}>
-                <input
-                  type="checkbox"
-                  checked={currentIds.has(s.id)}
-                  disabled={atCap && !currentIds.has(s.id)}
-                  onChange={(e) => onToggle({ id: s.id, name: s.name, level: s.level }, e.target.checked)}
-                />
-                <span style={{ flex: 1 }}>
-                  {s.name}
-                  {customSpellIds.has(s.id) && <small style={{ color: "var(--warning)" }}> (homebrew)</small>}
-                </span>
-                <small style={{ color: "var(--text-muted)" }}>{s.school}</small>
-              </label>
+              <div key={s.id} className="spell-pick">
+                <label className="spell-pick__choice">
+                  <input
+                    type="checkbox"
+                    checked={currentIds.has(s.id)}
+                    disabled={atCap && !currentIds.has(s.id)}
+                    onChange={(e) => onToggle({ id: s.id, name: s.name, level: s.level }, e.target.checked)}
+                  />
+                  <span className="spell-pick__name">
+                    {s.name}
+                    {customSpellIds.has(s.id) && <small className="spell-pick__homebrew"> (homebrew)</small>}
+                  </span>
+                  <small className="spell-pick__school">{s.school}</small>
+                </label>
+                <SpellRulesText spell={s} mode="picker" />
+              </div>
             ))}
           </div>
         ))}
