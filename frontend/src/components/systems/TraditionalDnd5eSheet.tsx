@@ -14,6 +14,9 @@ import {
   saveBonus,
   isSkillProficient,
   passiveScore,
+  characterClasses,
+  formatClassBreakdown,
+  formatHitDicePools,
   proficiencyBonus,
   spellSaveDC,
   spellAttackBonus,
@@ -73,9 +76,11 @@ export function TraditionalDnd5eSheet({
           <div className="ts-meta">
             {[
               [sheet.race, sheet.subrace ? `(${sheet.subrace})` : ""].filter(Boolean).join(" "),
-              [sheet.class, sheet.subclass ? `(${sheet.subclass})` : "", `Level ${sheet.level}`]
-                .filter(Boolean)
-                .join(" "),
+              characterClasses(sheet).length > 1
+                ? `${formatClassBreakdown(characterClasses(sheet))} (level ${sheet.level})`
+                : [sheet.class, sheet.subclass ? `(${sheet.subclass})` : "", `Level ${sheet.level}`]
+                    .filter(Boolean)
+                    .join(" "),
               sheet.background,
               sheet.alignment,
             ]
@@ -86,8 +91,9 @@ export function TraditionalDnd5eSheet({
             <div>
               <label>Class &amp; level</label>
               <span>
-                {sheet.class}
-                {sheet.subclass ? ` (${sheet.subclass})` : ""} {sheet.level}
+                {characterClasses(sheet).length > 1
+                  ? formatClassBreakdown(characterClasses(sheet))
+                  : `${sheet.class}${sheet.subclass ? ` (${sheet.subclass})` : ""} ${sheet.level}`}
               </span>
             </div>
             <div>
@@ -182,7 +188,11 @@ export function TraditionalDnd5eSheet({
               <div className="ts-stat-cell">
                 <div className="ts-value">
                   {sheet.hitDiceAvailable}/{sheet.hitDiceTotal}
-                  {sheet.hitDice ? ` (${sheet.hitDice})` : ""}
+                  {sheet.hitDicePools.length > 1
+                    ? ` (${formatHitDicePools(sheet.hitDicePools)})`
+                    : sheet.hitDice
+                      ? ` (${sheet.hitDice})`
+                      : ""}
                 </div>
                 <div className="ts-label">Hit dice</div>
               </div>

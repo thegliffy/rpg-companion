@@ -55,4 +55,5 @@ export * from "./dnd5e.js";
 export * from "./ui-layout.js";
 export * from "./srd-class-features.js";
 export * from "./level-up.js";
+export * from "./multiclass.js";
 export * from "./pf2e.js";

@@ -49,9 +49,11 @@ import {
   casterTypeForClass,
   expectedSpellsKnown,
   expectedCantripsKnown,
-  expectedSlots,
+  characterClasses,
   classLevelEntry,
   classHitDie,
+  formatClassBreakdown,
+  totalCharacterLevel,
   customClassLevelEntry,
   martialFeatureLines,
   martialResourcePools,
@@ -102,8 +104,18 @@ import {
   maxPreparableSpellLevel,
   maxPreparedSpells,
   computeHpMax,
+  advanceCharacterClass,
+  aggregateMartial,
   buildLevelUpSummary,
   classFeatureDescription,
+  effectiveHitDicePools,
+  formatHitDicePools,
+  multiclassPrerequisites,
+  multiclassProficiencyLines,
+  rebuildSpellSlots,
+  recoverHitDicePools,
+  spellcastingForClasses,
+  spendHitDice,
   expectedInvocationsKnown,
   unlockedArcanumTiers,
   SRD_INVOCATIONS,
@@ -238,6 +250,9 @@ export function Dnd5eSheet({
   // since more than one charge-tracked item can be equipped at once.
   const [chargeSpendAmounts, setChargeSpendAmounts] = useState<Record<string, string>>({});
   const [levelUpPending, setLevelUpPending] = useState(false);
+  const [levelUpClassPending, setLevelUpClassPending] = useState(false);
+  const [levelUpDie, setLevelUpDie] = useState<number | null>(null);
+  const [newClassName, setNewClassName] = useState("");
   const [levelUpOpen, setLevelUpOpen] = useState(false);
   const [levelUpBefore, setLevelUpBefore] = useState<Dnd5eSheetData | null>(null);
   const [levelUpHpBefore, setLevelUpHpBefore] = useState<{ current: string; max: string } | null>(null);
@@ -257,6 +272,7 @@ export function Dnd5eSheet({
   const [shareCopied, setShareCopied] = useState(false);
   const [asiChoiceB, setAsiChoiceB] = useState<Dnd5eAbility>("con");
   const [restDiceCount, setRestDiceCount] = useState(1);
+  const [restDieSides, setRestDieSides] = useState<number | null>(null);
   const [restBusy, setRestBusy] = useState(false);
   const [restMessage, setRestMessage] = useState<string | null>(null);
   const [statusBusy, setStatusBusy] = useState(false);
@@ -292,24 +308,27 @@ export function Dnd5eSheet({
   } = useCustomContent();
   const matchedCustomClass = customClasses.find((c) => c.name.toLowerCase() === sheet.class.trim().toLowerCase());
   const matchedCustomRace = customRaces.find((r) => r.name.toLowerCase() === sheet.race.trim().toLowerCase());
-  const matchedCustomSubclass = customSubclasses.find((s) => s.name.toLowerCase() === sheet.subclass.trim().toLowerCase());
-  const subclassData = matchedCustomSubclass ? (matchedCustomSubclass.data as CustomSubclassData) : null;
   // Expanded-spell-list ids unlocked so far (#104) -- widens what the spell pickers offer without
   // granting anything. Memoized because the pickers take it as a Set in a useMemo dependency.
   // A row whose name isn't in the SRD (several Hexblade-list spells are PHB-only) resolves
   // against the author's custom spells by name instead, so the list isn't silently truncated.
+  const classList = characterClasses(sheet);
   const subclassExtraSpellIds = useMemo(() => {
     const ids = new Set<string>();
-    for (const s of subclassSpellsUpTo(subclassData?.spells ?? [], sheet.level, "list")) {
-      if (s.srdId) {
-        ids.add(s.srdId);
-        continue;
+    for (const entry of characterClasses(sheet)) {
+      const custom = customSubclasses.find((s) => s.name.toLowerCase() === entry.subclass.trim().toLowerCase());
+      const spells = custom ? (custom.data as CustomSubclassData).spells : [];
+      for (const s of subclassSpellsUpTo(spells, entry.level, "list")) {
+        if (s.srdId) {
+          ids.add(s.srdId);
+          continue;
+        }
+        const match = customSpells.find((c) => c.name.trim().toLowerCase() === s.name.trim().toLowerCase());
+        if (match) ids.add(`custom-${match.id}`);
       }
-      const match = customSpells.find((c) => c.name.trim().toLowerCase() === s.name.trim().toLowerCase());
-      if (match) ids.add(`custom-${match.id}`);
     }
     return ids;
-  }, [subclassData, sheet.level, customSpells]);
+  }, [sheet.class, sheet.subclass, sheet.level, sheet.classes, customSubclasses, customSpells]);
 
   function effectiveLevelEntry(className: string, level: number) {
     if (matchedCustomClass && className.trim().toLowerCase() === matchedCustomClass.name.toLowerCase()) {
@@ -323,13 +342,12 @@ export function Dnd5eSheet({
   // with level, so it's read live from the progression table the same way martialFeatureLines()
   // already does, rather than cached alongside the race part.
   const totalExtraCritDice =
-    sheet.extraCritDice + (effectiveLevelEntry(sheet.class, sheet.level)?.martial?.brutalCriticalDice ?? 0);
+    sheet.extraCritDice + (progressionFor(sheet).martial?.brutalCriticalDice ?? 0);
 
   // Suggested crit threshold (#143) -- Champion's Improved/Superior Critical (SRD subclasses are
   // name-only, so this is a name match) or a custom subclass feature's own critThreshold, the
-  // lowest across every feature gained at or below the current level. A suggestion, never forced:
-  // the "Crit on" field above stays a plain editable value either way.
-  const subclassFeaturesForCrit = subclassFeaturesAtLevel(sheet.subclass, sheet.level);
+  // lowest across every feature gained at or below that class's level.
+  const subclassFeaturesForCrit = classList.flatMap((entry) => subclassFeaturesAtLevel(entry.subclass, entry.level));
   const suggestedCritThresholdForSheet = suggestedCritThreshold(
     subclassFeaturesForCrit.map((f) => f.name),
     subclassFeaturesForCrit.map((f) => f.critThreshold).filter((t): t is number => t !== undefined),
@@ -372,7 +390,51 @@ export function Dnd5eSheet({
     return subclassFeaturesAt(srdLevels, [], level);
   }
 
-  const casterType = matchedCustomClass ? (matchedCustomClass.data as CustomClassData).casterType : casterTypeForClass(sheet.class);
+  function srdClassLevel(id: string): number {
+    return classList
+      .filter(
+        (entry) =>
+          normalizeClassId(entry.name) === id &&
+          !customClasses.some((custom) => custom.name.toLowerCase() === entry.name.trim().toLowerCase()),
+      )
+      .reduce((sum, entry) => sum + entry.level, 0);
+  }
+
+  /** Martial features and resource pools for every class, each at its own level. */
+  function progressionFor(s: Dnd5eSheetData) {
+    const classes = characterClasses(s);
+    const primaryCustom = customClasses.find((c) => c.name.toLowerCase() === (classes[0]?.name ?? s.class).trim().toLowerCase());
+    const martial =
+      classes.length > 1
+        ? aggregateMartial(classes)
+        : primaryCustom
+          ? customClassLevelEntry((primaryCustom.data as CustomClassData).levels, classes[0]?.level ?? s.level)?.martial
+          : classLevelEntry(s.class, s.level)?.martial;
+    const pools = resolveSpendsFromPools([
+      ...martialResourcePools(martial),
+      ...classes.flatMap((entry) => {
+        const custom = customClasses.find((c) => c.name.toLowerCase() === entry.name.trim().toLowerCase());
+        if (!custom) return [];
+        return classResourcePools((custom.data as CustomClassData).resources, { ...s, class: entry.name, level: entry.level });
+      }),
+      ...classes.flatMap((entry) => {
+        const custom = customSubclasses.find((c) => c.name.toLowerCase() === entry.subclass.trim().toLowerCase());
+        const data = custom ? (custom.data as CustomSubclassData) : null;
+        return subclassResourcePools(data?.resources ?? [], { ...s, level: entry.level });
+      }),
+    ]);
+    return { martial, pools, lines: martialFeatureLines(martial ?? null) };
+  }
+
+  const casterType = (() => {
+    if (classList.length > 1) {
+      if (classList.some((entry) => ["wizard", "cleric", "druid", "paladin"].includes(normalizeClassId(entry.name)))) return "prepared" as const;
+      if (classList.some((entry) => ["bard", "sorcerer", "ranger"].includes(normalizeClassId(entry.name)))) return "known" as const;
+      if (classList.some((entry) => normalizeClassId(entry.name) === "warlock")) return "pact" as const;
+      return "none" as const;
+    }
+    return matchedCustomClass ? (matchedCustomClass.data as CustomClassData).casterType : casterTypeForClass(sheet.class);
+  })();
   const spellcastingRelevant =
     casterType !== "none" || sheet.spells.length > 0 || Boolean(sheet.spellcastingAbility);
   const featsRelevant = sheet.feats.length > 0;
@@ -380,9 +442,11 @@ export function Dnd5eSheet({
   const notesRelevant =
     Boolean(sheet.personalityText.trim()) || Boolean(sheet.privateNotes.trim()) || Boolean((character.notes ?? "").trim());
 
-  const isWizardCaster = !matchedCustomClass && normalizeClassId(sheet.class) === "wizard";
-  const isDruid = !matchedCustomClass && normalizeClassId(sheet.class) === "druid" && sheet.level >= 2;
-  const isWarlock = !matchedCustomClass && normalizeClassId(sheet.class) === "warlock";
+  const wizardLevel = srdClassLevel("wizard");
+  const warlockLevel = srdClassLevel("warlock");
+  const isWizardCaster = wizardLevel > 0;
+  const isDruid = srdClassLevel("druid") >= 2;
+  const isWarlock = warlockLevel > 0;
   // Known invocation names, by the same INVOCATION_PREFIX tagging addInvocation uses on
   // sheet.features -- read here (not just inside the Pact Magic panel) so the Attacks table
   // can annotate the pact weapon row with Thirsting Blade / Lifedrinker without recomputing.
@@ -403,33 +467,60 @@ export function Dnd5eSheet({
   // (#182) -- a Beast Master's companion, an Echo Knight's Echo, etc. -- same "flag anywhere in
   // the granted set" gating showFamiliar uses above.
   const showCompanion = hasCompanionGrant(sheet);
-  const knownExpected = matchedCustomClass
-    ? effectiveLevelEntry(sheet.class, sheet.level)?.spellsKnown ?? null
-    : expectedSpellsKnown(sheet.class, sheet.level);
-  const cantripsExpected = matchedCustomClass
-    ? effectiveLevelEntry(sheet.class, sheet.level)?.cantripsKnown ?? null
-    : expectedCantripsKnown(sheet.class, sheet.level);
-  const slotsExpected = matchedCustomClass
-    ? effectiveLevelEntry(sheet.class, sheet.level)?.slots ?? {}
-    : expectedSlots(sheet.class, sheet.level);
+  const spellcastingPools = spellcastingForClasses(classList);
+  const knownExpected = (() => {
+    if (classList.length <= 1) {
+      return matchedCustomClass
+        ? effectiveLevelEntry(sheet.class, sheet.level)?.spellsKnown ?? null
+        : expectedSpellsKnown(sheet.class, sheet.level);
+    }
+    let total = 0;
+    let any = false;
+    for (const entry of classList) {
+      const value = expectedSpellsKnown(entry.name, entry.level);
+      if (value != null) {
+        any = true;
+        total += value;
+      }
+    }
+    return any ? total : null;
+  })();
+  const cantripsExpected = (() => {
+    if (classList.length <= 1) {
+      return matchedCustomClass
+        ? effectiveLevelEntry(sheet.class, sheet.level)?.cantripsKnown ?? null
+        : expectedCantripsKnown(sheet.class, sheet.level);
+    }
+    let total = 0;
+    let any = false;
+    for (const entry of classList) {
+      const value = expectedCantripsKnown(entry.name, entry.level);
+      if (value != null) {
+        any = true;
+        total += value;
+      }
+    }
+    return any ? total : null;
+  })();
+  const slotsExpected =
+    matchedCustomClass && classList.length <= 1
+      ? effectiveLevelEntry(sheet.class, sheet.level)?.slots ?? {}
+      : spellcastingPools.spell;
+  const pactExpected = spellcastingPools.pact;
 
-  const martialLines = martialFeatureLines(effectiveLevelEntry(sheet.class, sheet.level)?.martial);
-  // Base-class pools (Rage/Action Surge/Indomitable/Ki) plus any the class (#127) or subclass
-  // (#105) contributes. All three use the same MartialResourcePool shape, so the counters render
-  // and the rest handlers reset them without any of them needing to know where a pool came from.
-  // resolveSpendsFromPools (#179) needs the *complete* list before it can match a "spends from"
-  // name against every pool a character actually has -- a spendsFrom target can be any of the
-  // three sources (a subclass resource sharing the base class's Ki Points, for instance).
-  const martialPools = resolveSpendsFromPools([
-    ...martialResourcePools(effectiveLevelEntry(sheet.class, sheet.level)?.martial),
-    ...classResourcePools(matchedCustomClass ? (matchedCustomClass.data as CustomClassData).resources : [], sheet),
-    ...subclassResourcePools(subclassData?.resources ?? [], sheet),
-  ]);
+  const progression = progressionFor(sheet);
+  const martialLines = progression.lines;
+  // Base-class pools (Rage/Action Surge/Indomitable/Ki) plus any the class or subclass
+  // contributes, one class at a time so a dip uses that class's level and not the total.
+  const martialPools = progression.pools;
 
-  const pb = proficiencyBonus(sheet.level);
+  const pb = proficiencyBonus(totalCharacterLevel(sheet));
   const saveDC = spellSaveDC(sheet);
   const atkBonus = spellAttackBonus(sheet);
   const hitDie = matchedCustomClass ? (matchedCustomClass.data as CustomClassData).hitDie : classHitDie(sheet.class) ?? 8;
+  const levelUpHitDie = levelUpDie ?? hitDie;
+  const hitDiceGroups = effectiveHitDicePools(sheet);
+  const hitDiceLabel = sheet.hitDicePools.length > 0 ? formatHitDicePools(sheet.hitDicePools, sheet.hitDicePools.length > 1 ? "sum" : "times") : sheet.hitDice;
   // Effective (equip/feature-inclusive) CON mod -- used consistently for HP and healing,
   // so a CON-boosting item or ASI is reflected everywhere CON matters, not just base score.
   const conMod = abilityModifier(effectiveAbilityScore(sheet, "con"));
@@ -458,7 +549,14 @@ export function Dnd5eSheet({
   }
 
   function set<K extends keyof Dnd5eSheetData>(key: K, value: Dnd5eSheetData[K]) {
-    setSheet((prev) => ({ ...prev, [key]: value }));
+    setSheet((prev) => {
+      if ((key === "class" || key === "subclass" || key === "level") && characterClasses(prev).length <= 1) {
+        const next = { ...prev, [key]: value };
+        if (!next.class.trim()) return { ...next, classes: [] };
+        return { ...next, classes: [{ name: next.class, subclass: next.subclass, level: next.level }] };
+      }
+      return { ...prev, [key]: value };
+    });
   }
 
   // #ui: layout toggle. Pins the archetype on THIS character ("auto" hands it back to the class
@@ -661,54 +759,86 @@ export function Dnd5eSheet({
   /** Selecting a subclass grants everything it would have handed over at or below the current
    * level -- subclasses are usually chosen after character creation, so the levels already
    * passed would otherwise never be applied. */
-  function chooseSubclass(name: string) {
+  function chooseSubclass(className: string, name: string) {
+    const target = characterClasses(sheet).find((entry) => normalizeClassId(entry.name) === normalizeClassId(className));
+    const atLevel = target?.level ?? sheet.level;
     if (!name.trim()) {
-      set("subclass", name);
+      setSheet((prev) => {
+        const classes = characterClasses(prev).map((entry) =>
+          normalizeClassId(entry.name) === normalizeClassId(className) ? { ...entry, subclass: "" } : entry,
+        );
+        const primary = normalizeClassId(classes[0]?.name ?? "") === normalizeClassId(className);
+        return { ...prev, classes, subclass: primary ? "" : prev.subclass };
+      });
       return;
     }
     // SRD and custom subclasses both back-fill: subclassFeaturesAtLevel() already merges either
     // source. This matters more than it looks -- the base class table used to hand every
     // character its default subclass's features, so an SRD Fiend warlock got them "for free";
     // with that removed, skipping the back-fill here would leave SRD subclasses granting nothing.
+    // Back-fill stops at this class's level, not the character's total level.
     const earned: SubclassFeature[] = [];
-    for (let lvl = 1; lvl <= sheet.level; lvl++) earned.push(...subclassFeaturesAtLevel(name, lvl));
+    for (let lvl = 1; lvl <= atLevel; lvl++) earned.push(...subclassFeaturesAtLevel(name, lvl));
     const custom = customSubclasses.find((s) => s.name.toLowerCase() === name.trim().toLowerCase());
-    const grantedSpells = custom
-      ? subclassSpellsUpTo((custom.data as CustomSubclassData).spells, sheet.level, "granted")
-      : [];
-    setSheet((prev) => ({ ...prev, subclass: name, ...mergeGrants(prev, earned, grantedSpells, sheet.level) }));
+    const grantedSpells = custom ? subclassSpellsUpTo((custom.data as CustomSubclassData).spells, atLevel, "granted") : [];
+    setSheet((prev) => {
+      const classes = characterClasses(prev).map((entry) =>
+        normalizeClassId(entry.name) === normalizeClassId(className) ? { ...entry, subclass: name } : entry,
+      );
+      const primary = normalizeClassId(classes[0]?.name ?? "") === normalizeClassId(className);
+      return { ...prev, classes, subclass: primary ? name : prev.subclass, ...mergeGrants(prev, earned, grantedSpells, atLevel) };
+    });
   }
 
   function levelUp() {
-    if (sheet.level >= 20 || levelUpBefore) return;
+    if (totalCharacterLevel(sheet) >= 20 || levelUpBefore) return;
     setLevelUpBefore(structuredClone(sheet));
     setLevelUpHpBefore({ current: hpCurrent, max: hpMax });
     setLevelUpHpDetail(null);
     setLevelUpError(null);
     setLevelUpFanfare(true);
     setLevelUpOpen(true);
-    const newLevel = sheet.level + 1;
-    const newEntry = effectiveLevelEntry(sheet.class, newLevel);
-    const newSlots = newEntry?.slots ?? {};
+    setLevelUpClassPending(true);
+    setLevelUpPending(false);
+    setLevelUpDie(null);
+    setNewClassName("");
+    setLevelUpChecklist([
+      { id: "class", label: "Class" },
+      { id: "hp", label: "Hit points" },
+      { id: "done", label: "What changed" },
+    ]);
+  }
+
+  /** Apply the chosen class level: an existing class, or the first level of a new one. */
+  function commitClassLevel(className: string) {
+    const existing = characterClasses(sheet).find((entry) => normalizeClassId(entry.name) === normalizeClassId(className));
+    const nextClassLevel = (existing?.level ?? 0) + 1;
+    const custom = customClasses.find((c) => c.name.toLowerCase() === className.trim().toLowerCase());
+    const die = custom ? (custom.data as CustomClassData).hitDie : classHitDie(className) ?? 8;
+    const advanced = advanceCharacterClass(sheet, className, die);
+    const newEntry = custom
+      ? customClassLevelEntry((custom.data as CustomClassData).levels, nextClassLevel)
+      : classLevelEntry(className, nextClassLevel);
+    const subclassName = existing?.subclass ?? "";
     // Class features plus this level's subclass features (if a subclass is chosen). Subclass
-    // entries are rich (#103) and may carry rules text, bonuses and proficiency grants; base-class
-    // progression gives names only. De-duplicated by name, subclass entry winning, since some
-    // base-class progression entries already list the default subclass's feature names.
-    const subclassFeatures = subclassFeaturesAtLevel(sheet.subclass, newLevel);
+    // entries are rich and may carry rules text, bonuses and proficiency grants; base-class
+    // progression gives names only. De-duplicated by name, subclass entry winning.
+    const subclassFeatures = subclassFeaturesAtLevel(subclassName, nextClassLevel);
     const subclassNames = new Set(subclassFeatures.map((f) => f.name.trim().toLowerCase()));
     const grantedFeatures = [
       ...subclassFeatures,
       ...(newEntry?.features ?? [])
         .filter((name) => !subclassNames.has(name.trim().toLowerCase()))
-        .map((name) => blankSubclassFeature(name, newLevel)),
+        .map((name) => blankSubclassFeature(name, nextClassLevel)),
     ];
     const featureNames = grantedFeatures.map((f) => f.name);
-    // Warlock-only: invocations known increases by exactly one at each unlock level (2/5/7/9/12/15/18),
-    // so a single level-up never crosses more than one threshold. Pact Boon unlocks at level 3.
-    const oldInvocationsExpected = isWarlock ? expectedInvocationsKnown(sheet.level) : 0;
-    const newInvocationsExpected = isWarlock ? expectedInvocationsKnown(newLevel) : 0;
+    const levelingWarlock = !custom && normalizeClassId(className) === "warlock";
+    const levelingWizard = !custom && normalizeClassId(className) === "wizard";
+    // Invocations and Pact Boon follow warlock class level, not the character's total level.
+    const oldInvocationsExpected = levelingWarlock ? expectedInvocationsKnown(existing?.level ?? 0) : 0;
+    const newInvocationsExpected = levelingWarlock ? expectedInvocationsKnown(nextClassLevel) : 0;
     const invocationUnlocked = newInvocationsExpected > oldInvocationsExpected;
-    const pactBoonUnlocked = isWarlock && newLevel === 3 && sheet.pactBoon === "";
+    const pactBoonUnlocked = levelingWarlock && nextClassLevel === 3 && sheet.pactBoon === "";
 
     // Race/subrace trait spells gated behind a higher character level (#168, e.g. Infernal
     // Legacy's Hellish Rebuke at 3rd) -- raceGrants() (the wizard) only seeds what's available at
@@ -722,53 +852,60 @@ export function Dnd5eSheet({
     const newlyUnlockedSpells: Dnd5eSheetData["spells"] = [];
     for (const trait of traitsWithSpells) {
       trait.grantedSpells.forEach((gs, i) => {
-        if (!gs.minLevel || gs.minLevel > newLevel) return;
+        if (!gs.minLevel || gs.minLevel > advanced.level) return;
         const id = `race-trait-spell-${trait.id}-${i}`;
         if (sheet.spells.some((s) => s.id === id)) return;
         newlyUnlockedSpells.push({ id, srdId: gs.srdId, name: gs.name, level: gs.castAtLevel ?? gs.level, prepared: false, atWill: gs.atWill });
       });
     }
 
+    const subclassRecord = customSubclasses.find((s) => s.name.toLowerCase() === subclassName.trim().toLowerCase());
+    const subclassSpells = subclassRecord ? (subclassRecord.data as CustomSubclassData).spells : [];
     setSheet((prev) => {
-      const spellSlots =
-        Object.keys(newSlots).length > 0
-          ? Object.entries(newSlots)
-              .map(([lvl, total]) => {
-                const existing = prev.spellSlots.find((s) => s.level === Number(lvl));
-                return { level: Number(lvl), total, available: existing?.available ?? total };
-              })
-              .sort((a, b) => a.level - b.level)
-          : prev.spellSlots;
-
       // Features, granted spells and proficiency lines all go through the same merge
-      // chooseSubclass() uses, so the two paths can't drift apart. "list" spells are not granted
-      // here -- they only widen what the pickers offer.
-      const merged = mergeGrants(prev, grantedFeatures, subclassSpellsUpTo(subclassData?.spells ?? [], newLevel, "granted"), newLevel);
+      // chooseSubclass() uses, so the two paths can't drift apart. Multiclass proficiency
+      // lines are already on advanced.proficienciesText. "list" spells are not granted here.
+      const merged = mergeGrants(
+        { ...prev, proficienciesText: advanced.proficienciesText },
+        grantedFeatures,
+        subclassSpellsUpTo(subclassSpells, nextClassLevel, "granted"),
+        nextClassLevel,
+      );
       return {
         ...prev,
-        level: newLevel,
-        hitDiceTotal: prev.hitDiceTotal + 1,
-        hitDiceAvailable: prev.hitDiceAvailable + 1,
-        spellSlots,
+        class: advanced.className,
+        subclass: advanced.subclass,
+        level: advanced.level,
+        classes: advanced.classes,
+        hitDice: advanced.hitDice,
+        hitDicePools: advanced.hitDicePools,
+        hitDiceTotal: advanced.hitDiceTotal,
+        hitDiceAvailable: advanced.hitDiceAvailable,
+        spellSlots: advanced.spellSlots,
         ...merged,
         spells: [...merged.spells, ...newlyUnlockedSpells],
       };
     });
 
     const offersAsi = featureNames.some((f) => f.toLowerCase().includes("ability score improvement"));
-    const steps = [{ id: "hp", label: "Hit points" }];
+    const steps = [
+      { id: "class", label: className },
+      { id: "hp", label: "Hit points" },
+    ];
     if (offersAsi) steps.push({ id: "asi", label: "Ability scores" });
-    if (isWizardCaster) steps.push({ id: "spells", label: "Spellbook" });
+    if (levelingWizard) steps.push({ id: "spells", label: "Spellbook" });
     if (invocationUnlocked) steps.push({ id: "invocation", label: "Invocation" });
     if (pactBoonUnlocked) steps.push({ id: "pact", label: "Pact boon" });
     steps.push({ id: "done", label: "What changed" });
+    setLevelUpDie(die);
     setLevelUpChecklist(steps);
+    setLevelUpClassPending(false);
     setLevelUpPending(true);
     setAsiPending(offersAsi);
     setAsiMode("single");
     setInvocationLevelUpPending(invocationUnlocked);
     setPactBoonLevelUpPending(pactBoonUnlocked);
-    setWizardSpellbookPending(isWizardCaster);
+    setWizardSpellbookPending(levelingWizard);
   }
 
   /** Writes a sheet and, when the HP formula moved (Constitution, Tough, and the like), keeps the
@@ -932,10 +1069,10 @@ export function Dnd5eSheet({
       let diceGain: number;
       let breakdown: string;
       if (method === "average") {
-        diceGain = Math.floor(hitDie / 2) + 1;
+        diceGain = Math.floor(levelUpHitDie / 2) + 1;
         breakdown = `average (${diceGain})`;
       } else {
-        const roll = await diceRoll(character.campaignId, `1d${hitDie}`, `Level ${sheet.level} hit die`);
+        const roll = await diceRoll(character.campaignId, `1d${levelUpHitDie}`, `Level ${sheet.level} hit die`);
         diceGain = Math.max(1, roll.total);
         breakdown = roll.breakdown;
       }
@@ -1065,11 +1202,14 @@ export function Dnd5eSheet({
   function longRest() {
     setSheet((prev) => {
       const bonusDice = Math.max(1, Math.floor(prev.hitDiceTotal / 2));
+      const pools = prev.hitDicePools.length > 0 ? recoverHitDicePools(prev.hitDicePools, bonusDice) : prev.hitDicePools;
+      const available = pools.length > 0 ? pools.reduce((sum, pool) => sum + pool.available, 0) : Math.min(prev.hitDiceTotal, prev.hitDiceAvailable + bonusDice);
       return {
         ...prev,
         spellSlots: prev.spellSlots.map((s) => ({ ...s, available: s.total })),
         exhaustionLevel: Math.max(0, prev.exhaustionLevel - 1),
-        hitDiceAvailable: Math.min(prev.hitDiceTotal, prev.hitDiceAvailable + bonusDice),
+        hitDicePools: pools,
+        hitDiceAvailable: available,
         wildShape: { ...prev.wildShape, usesAvailable: 2 },
         mysticArcanum: prev.mysticArcanum.map((a) => ({ ...a, used: false })),
         // Every martial resource (Rage, Action Surge, Indomitable, Ki) recovers on a long rest --
@@ -1098,27 +1238,40 @@ export function Dnd5eSheet({
   }
 
   async function shortRest() {
-    const n = Math.min(restDiceCount, sheet.hitDiceAvailable);
+    const groups = effectiveHitDicePools(sheet);
+    const sides = groups.length > 1 ? restDieSides ?? groups.find((pool) => pool.available > 0)?.sides ?? groups[0]?.sides ?? hitDie : groups[0]?.sides ?? hitDie;
+    const poolAvailable = groups.find((pool) => pool.sides === sides)?.available ?? sheet.hitDiceAvailable;
+    const n = Math.min(restDiceCount, poolAvailable);
     if (n < 1) return;
     setRestBusy(true);
     setError(null);
     try {
       const bonusTotal = conMod * n;
-      const formula = bonusTotal === 0 ? `${n}d${hitDie}` : `${n}d${hitDie}${bonusTotal > 0 ? "+" : ""}${bonusTotal}`;
+      const formula = bonusTotal === 0 ? `${n}d${sides}` : `${n}d${sides}${bonusTotal > 0 ? "+" : ""}${bonusTotal}`;
       const roll = await diceRoll(character.campaignId, formula, "Short rest healing");
       const healed = Math.max(0, roll.total);
 
-      const isPact = casterTypeForClass(sheet.class) === "pact";
+      const hasPactSlots = sheet.spellSlots.some((slot) => slot.pool === "pact");
+      const restoreAllSlots = !hasPactSlots && casterTypeForClass(sheet.class) === "pact" && characterClasses(sheet).length <= 1;
       const shortRestKeys = new Set(martialResetKeys(martialPools, "short"));
-      setSheet((prev) => ({
+      setSheet((prev) => {
+        const usePools = prev.hitDicePools.length > 0 || characterClasses(prev).length > 1;
+        const pools = usePools ? spendHitDice(prev.hitDicePools.length > 0 ? prev.hitDicePools : effectiveHitDicePools(prev), sides, n) : prev.hitDicePools;
+        return {
         ...prev,
-        hitDiceAvailable: Math.max(0, prev.hitDiceAvailable - n),
-        spellSlots: isPact ? prev.spellSlots.map((s) => ({ ...s, available: s.total })) : prev.spellSlots,
+        hitDicePools: pools,
+        hitDiceAvailable: usePools ? pools.reduce((sum, pool) => sum + pool.available, 0) : Math.max(0, prev.hitDiceAvailable - n),
+        spellSlots: hasPactSlots
+          ? prev.spellSlots.map((slot) => (slot.pool === "pact" ? { ...slot, available: slot.total } : slot))
+          : restoreAllSlots
+            ? prev.spellSlots.map((slot) => ({ ...slot, available: slot.total }))
+            : prev.spellSlots,
         wildShape: { ...prev.wildShape, usesAvailable: 2 },
         martialUsed: Object.fromEntries(
           Object.entries(prev.martialUsed).filter(([key]) => !shortRestKeys.has(key as MartialResourceKey)),
         ),
-      }));
+      };
+      });
       setHpCurrent((prevHp) => {
         const cur = prevHp === "" ? 0 : Number(prevHp);
         const max = hpMax === "" ? null : Number(hpMax);
@@ -1126,8 +1279,8 @@ export function Dnd5eSheet({
         return String(newHp);
       });
       setRestMessage(
-        `Short rest: spent ${n} hit die${n > 1 ? "s" : ""}, healed ${healed} HP (${roll.breakdown}).${
-          isPact ? " Pact Magic slots restored." : ""
+        `Short rest: spent ${n}d${sides}, healed ${healed} HP (${roll.breakdown}).${
+          hasPactSlots || restoreAllSlots ? " Pact Magic slots restored." : ""
         }${shortRestKeys.size > 0 ? " Martial resources restored." : ""}`,
       );
     } catch (err) {
@@ -1301,25 +1454,15 @@ export function Dnd5eSheet({
   })();
 
   function progressionSnaps(s: Dnd5eSheetData) {
-    const customClass = customClasses.find((c) => c.name.toLowerCase() === s.class.trim().toLowerCase());
-    const entry = customClass
-      ? customClassLevelEntry((customClass.data as CustomClassData).levels, s.level)
-      : classLevelEntry(s.class, s.level);
-    const customSub = customSubclasses.find((c) => c.name.toLowerCase() === s.subclass.trim().toLowerCase());
-    const subData = customSub ? (customSub.data as CustomSubclassData) : null;
-    const pools = resolveSpendsFromPools([
-      ...martialResourcePools(entry?.martial),
-      ...classResourcePools(customClass ? (customClass.data as CustomClassData).resources : [], s),
-      ...subclassResourcePools(subData?.resources ?? [], s),
-    ]);
+    const current = progressionFor(s);
     return {
-      pools: pools.map((p) => ({ label: p.label, max: p.max, note: p.note })),
-      lines: martialFeatureLines(entry?.martial),
+      pools: current.pools.map((p) => ({ label: p.label, max: p.max, note: p.note })),
+      lines: current.lines,
     };
   }
 
   const levelUpChoosing =
-    levelUpPending || asiPending || wizardSpellbookPending || invocationLevelUpPending || pactBoonLevelUpPending || featPickerContext === "asi";
+    levelUpClassPending || levelUpPending || asiPending || wizardSpellbookPending || invocationLevelUpPending || pactBoonLevelUpPending || featPickerContext === "asi";
 
   const levelUpSummary = (() => {
     if (!levelUpBefore) return null;
@@ -1330,7 +1473,7 @@ export function Dnd5eSheet({
     return buildLevelUpSummary({
       before: levelUpBefore,
       after: sheet,
-      hitDie,
+      hitDie: levelUpHitDie,
       hp: {
         beforeMax,
         afterMax,
@@ -1341,6 +1484,7 @@ export function Dnd5eSheet({
       resources: { before: beforeSnaps.pools, after: afterSnaps.pools },
       martialLines: { before: beforeSnaps.lines, after: afterSnaps.lines },
       pending: {
+        classChoice: levelUpClassPending,
         hp: levelUpPending,
         asi: asiPending,
         wizardSpells: wizardSpellbookPending,
@@ -1353,6 +1497,7 @@ export function Dnd5eSheet({
 
   const levelUpSteps = levelUpChecklist.map((step) => {
     const pendingById: Record<string, boolean> = {
+      class: levelUpClassPending,
       hp: levelUpPending,
       asi: asiPending || featPickerContext === "asi",
       spells: wizardSpellbookPending,
@@ -1365,13 +1510,17 @@ export function Dnd5eSheet({
 
   const levelUpAverageGain = (() => {
     if (!levelUpPending) return null;
-    const averageDie = Math.floor(hitDie / 2) + 1;
+    const averageDie = Math.floor(levelUpHitDie / 2) + 1;
     const base = hpMax !== "" ? Number(hpMax) : computeHpMax(sheet);
     const next = computeHpMax({ ...sheet, hpDiceHistory: [...sheet.hpDiceHistory, averageDie] });
     return Number.isFinite(base) ? next - base : null;
   })();
 
   function dismissLevelUp() {
+    if (levelUpClassPending) {
+      finishLevelUp();
+      return;
+    }
     setLevelUpOpen(false);
     setLevelUpFanfare(false);
   }
@@ -1384,6 +1533,9 @@ export function Dnd5eSheet({
     setLevelUpHpDetail(null);
     setLevelUpChecklist([]);
     setLevelUpError(null);
+    setLevelUpClassPending(false);
+    setLevelUpDie(null);
+    setNewClassName("");
   }
 
   return (
@@ -1470,8 +1622,10 @@ export function Dnd5eSheet({
               className="plate__name"
               style={{ border: "none", background: "transparent", padding: "0.1rem 0", width: "100%" }}
             />
-            <p className="plate__subtitle">
-              {[sheet.class || "—", sheet.subclass].filter(Boolean).join(" · ")}
+            <p className="plate__subtitle" data-testid="class-breakdown">
+              {classList.length > 1
+                ? formatClassBreakdown(classList)
+                : [sheet.class || "—", sheet.subclass].filter(Boolean).join(" · ")}
             </p>
           </div>
           <div className="plate__stats">
@@ -1513,12 +1667,56 @@ export function Dnd5eSheet({
           <summary>
             <span className="sheet-details__label">Character details</span>
             <span className="sheet-details__glance">
-              {[sheet.class, sheet.subclass, sheet.race, sheet.subrace, sheet.background, sheet.alignment]
+              {[classList.length > 1 ? formatClassBreakdown(classList) : sheet.class, classList.length > 1 ? "" : sheet.subclass, sheet.race, sheet.subrace, sheet.background, sheet.alignment]
                 .filter(Boolean)
                 .join(" · ") || "Class, race, background"}
             </span>
           </summary>
         <div className="sheet-meta">
+        {classList.length > 1 ? (
+          <div className="class-breakdown" data-testid="class-breakdown-editor">
+            {classList.map((entry) => {
+              const options = [
+                ...SRD_SUBCLASSES.filter((s) => s.parentClass.toLowerCase() === entry.name.trim().toLowerCase()).map((s) => ({
+                  name: s.name,
+                  pending: false,
+                })),
+                ...customSubclasses
+                  .filter((s) => (s.data as CustomSubclassData).parentClass.trim().toLowerCase() === entry.name.trim().toLowerCase())
+                  .map((s) => ({ name: s.name, pending: s.status === "pending" })),
+              ];
+              return (
+                <label key={entry.name}>
+                  {entry.name} {entry.level}
+                  {options.length > 0 && (
+                    <>
+                      <br />
+                      <select value={entry.subclass} onChange={(e) => chooseSubclass(entry.name, e.target.value)} aria-label={`${entry.name} subclass`}>
+                        <option value="">(no subclass)</option>
+                        {options.map((s) => (
+                          <option key={s.name} value={s.name}>
+                            {s.name}
+                            {s.pending ? " (pending)" : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </>
+                  )}
+                </label>
+              );
+            })}
+            <label>
+              Total level
+              <br />
+              <input type="number" readOnly value={sheet.level} style={numInput} aria-label="Total level" />
+              {sheet.level < 20 && !levelUpBefore && (
+                <button type="button" className="btn btn--primary" onClick={levelUp} style={{ marginLeft: "0.3rem" }}>
+                  Level Up
+                </button>
+              )}
+            </label>
+          </div>
+        ) : (<>
         <label>
           Class
           <br />
@@ -1559,7 +1757,7 @@ export function Dnd5eSheet({
           <label>
             Subclass
             <br />
-            <select value={sheet.subclass} onChange={(e) => chooseSubclass(e.target.value)}>
+            <select value={sheet.subclass} onChange={(e) => chooseSubclass(sheet.class, e.target.value)}>
               <option value="">(none)</option>
               {subclassOptions.map((s) => (
                 <option key={s.name} value={s.name}>
@@ -1588,6 +1786,7 @@ export function Dnd5eSheet({
             </button>
           )}
         </label>
+        </>)}
         <label>
           Race
           <br />
@@ -1742,16 +1941,73 @@ export function Dnd5eSheet({
           onDismiss={dismissLevelUp}
           onFinish={finishLevelUp}
         >
+          {levelUpClassPending && (
+            <div className="level-up-choice" data-testid="level-up-class-choice">
+              <h4>Which class gains this level?</h4>
+              <p>
+                Total level {sheet.level} → {sheet.level + 1}. Proficiency bonus uses that total. The class you pick decides the hit die, the features, and how spell slots change.
+              </p>
+              {classList.length > 0 && (
+                <div className="level-up-actions">
+                  {classList.map((entry) => (
+                    <button key={entry.name} type="button" className="btn btn--primary" onClick={() => commitClassLevel(entry.name)}>
+                      {entry.name} {entry.level} → {entry.level + 1}
+                      {entry.subclass ? ` (${entry.subclass})` : ""}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <h4>Add a class</h4>
+              <label>
+                New class{" "}
+                <select value={newClassName} onChange={(e) => setNewClassName(e.target.value)} data-testid="new-class-select">
+                  <option value="">Choose…</option>
+                  {DND5E_CLASSES.filter((c) => !classList.some((entry) => normalizeClassId(entry.name) === c.name.toLowerCase())).map((c) => (
+                    <option key={c.name} value={c.name}>
+                      {c.name}
+                    </option>
+                  ))}
+                  {customClasses.filter((c) => !classList.some((entry) => entry.name.toLowerCase() === c.name.toLowerCase())).length > 0 && (
+                    <optgroup label="Custom">
+                      {customClasses
+                        .filter((c) => !classList.some((entry) => entry.name.toLowerCase() === c.name.toLowerCase()))
+                        .map((c) => (
+                          <option key={c.id} value={c.name}>
+                            {c.name}
+                            {c.status === "pending" ? " (pending)" : ""}
+                          </option>
+                        ))}
+                    </optgroup>
+                  )}
+                </select>
+              </label>
+              {newClassName && (
+                <>
+                  <ul className="level-up-prereqs">
+                    {multiclassPrerequisites(sheet, newClassName).map((note) => (
+                      <li key={note.className} className={note.met ? "is-met" : "is-unmet"}>
+                        {note.className}: {note.requirement} — {note.met ? "met" : "not met"}
+                      </li>
+                    ))}
+                  </ul>
+                  <p>{multiclassProficiencyLines(newClassName).join(" ")}</p>
+                  <button type="button" className="btn btn--primary" onClick={() => commitClassLevel(newClassName)} data-testid="confirm-new-class">
+                    Take 1st level in {newClassName}
+                  </button>
+                </>
+              )}
+            </div>
+          )}
           {levelUpPending && (
             <div className="level-up-choice">
               <h4>Hit points for level {sheet.level}</h4>
               <p>
-                Your hit die is a d{hitDie}. Roll it, or take the average of {Math.floor(hitDie / 2) + 1}. Constitution ({formatModifier(conMod)}) is added either way, and only the die itself is stored — a later Constitution change rewrites max HP for every level you already have.
+                Your hit die is a d{levelUpHitDie}. Roll it, or take the average of {Math.floor(levelUpHitDie / 2) + 1}. Constitution ({formatModifier(conMod)}) is added either way, and only the die itself is stored — a later Constitution change rewrites max HP for every level you already have.
                 {levelUpAverageGain !== null && <> Taking the average changes max HP by {formatModifier(levelUpAverageGain)}.</>}
               </p>
               <div className="level-up-actions">
                 <button type="button" className="btn btn--primary" onClick={() => resolveLevelUpHp("roll")} disabled={levelUpBusy}>
-                  Roll 1d{hitDie}
+                  Roll 1d{levelUpHitDie}
                 </button>
                 <button type="button" className="btn" onClick={() => resolveLevelUpHp("average")} disabled={levelUpBusy}>
                   Take average{levelUpAverageGain !== null ? ` (${formatModifier(levelUpAverageGain)} HP)` : ""}
@@ -1816,10 +2072,12 @@ export function Dnd5eSheet({
             <div className="level-up-choice">
               <h4>Wizard spellbook</h4>
               <p>
-                Each wizard level adds two spells to your spellbook, of a level you can cast (up to {maxPreparableSpellLevel(sheet.class, sheet.level)}). They don't have to be prepared.
+                {wizardLevel <= 1
+                  ? "A first wizard level starts a spellbook. Add spells of 1st level (six at 1st level; two more each wizard level after that)."
+                  : `Each wizard level adds two spells to your spellbook, of a level you can cast (up to ${maxPreparableSpellLevel("Wizard", wizardLevel)}). They don't have to be prepared.`}
               </p>
               <button type="button" className="btn btn--primary" onClick={() => setWizardSpellbookPickerOpen(true)}>
-                Choose 2 spells
+                {wizardLevel <= 1 ? "Choose 6 spells" : "Choose 2 spells"}
               </button>
             </div>
           )}
@@ -1833,7 +2091,7 @@ export function Dnd5eSheet({
             <div className="level-up-choice">
               <h4>Eldritch Invocation</h4>
               <p>
-                You can know {expectedInvocationsKnown(sheet.level)} invocations at level {sheet.level}. The one you pick is added with its full rules text.
+                You can know {expectedInvocationsKnown(warlockLevel)} invocations at warlock level {warlockLevel}. The one you pick is added with its full rules text.
               </p>
               <button type="button" className="btn btn--primary" onClick={() => setInvocationPickerOpen(true)}>
                 Choose invocation
@@ -1858,9 +2116,9 @@ export function Dnd5eSheet({
       )}
       {wizardSpellbookPickerOpen && (
         <WizardSpellbookPicker
-          title="Choose 2 new spells for your spellbook"
-          requiredCount={2}
-          maxLevel={maxPreparableSpellLevel(sheet.class, sheet.level)}
+          title={wizardLevel <= 1 ? "Choose 6 spells for your spellbook" : "Choose 2 new spells for your spellbook"}
+          requiredCount={wizardLevel <= 1 ? 6 : 2}
+          maxLevel={maxPreparableSpellLevel("Wizard", Math.max(1, wizardLevel))}
           excludeIds={sheet.spells.map((s) => s.srdId).filter((id): id is string => id !== undefined)}
           onConfirm={(spells) => {
             setSheet((prev) => ({
@@ -2154,8 +2412,8 @@ export function Dnd5eSheet({
       {(sheet.spellSlots.length > 0 || sheet.concentratingOn || martialPools.length > 0) && (
         <div className="tracker-strip">
           {sheet.spellSlots.map((s) => (
-            <span key={s.level} className={`tracker-pill${s.available > 0 ? " tracker-pill--active" : ""}`}>
-              L{s.level}
+            <span key={`${s.pool ?? "spell"}-${s.level}`} className={`tracker-pill${s.available > 0 ? " tracker-pill--active" : ""}`}>
+              {s.pool === "pact" ? `Pact ${s.level}` : `L${s.level}`}
               <span className="tracker-pill__value">
                 {s.available} / {s.total}
               </span>
@@ -2196,8 +2454,8 @@ export function Dnd5eSheet({
       {(sheet.spellSlots.length > 0 || sheet.concentratingOn || martialPools.length > 0) && (
         <div className="tracker-strip">
           {sheet.spellSlots.map((s) => (
-            <span key={s.level} className={`tracker-pill${s.available > 0 ? " tracker-pill--active" : ""}`}>
-              L{s.level}
+            <span key={`${s.pool ?? "spell"}-${s.level}`} className={`tracker-pill${s.available > 0 ? " tracker-pill--active" : ""}`}>
+              {s.pool === "pact" ? `Pact ${s.level}` : `L${s.level}`}
               <span className="tracker-pill__value">
                 {s.available} / {s.total}
               </span>
@@ -3010,6 +3268,22 @@ export function Dnd5eSheet({
             Long rest
           </button>
           <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", marginBottom: "0.4rem" }}>
+            {hitDiceGroups.length > 1 && (
+              <label>
+                Die{" "}
+                <select
+                  value={restDieSides ?? hitDiceGroups.find((pool) => pool.available > 0)?.sides ?? hitDiceGroups[0].sides}
+                  onChange={(e) => setRestDieSides(Number(e.target.value))}
+                  aria-label="Hit die to spend"
+                >
+                  {hitDiceGroups.map((pool) => (
+                    <option key={pool.sides} value={pool.sides}>
+                      d{pool.sides} ({pool.available}/{pool.total})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label>
               Hit dice to spend{" "}
               <input
@@ -3027,6 +3301,7 @@ export function Dnd5eSheet({
           </div>
           <div>
             Hit dice available: <strong>{sheet.hitDiceAvailable}</strong> / {sheet.hitDiceTotal}
+            {hitDiceLabel ? ` (${hitDiceLabel})` : ""}
           </div>
           {restMessage && <p style={{ fontSize: "0.85rem", color: "var(--text-muted)", maxWidth: "16rem" }}>{restMessage}</p>}
         </div>
@@ -3212,29 +3487,25 @@ export function Dnd5eSheet({
 
         <h4>
           Spell slots (avail/total){" "}
-          {Object.keys(slotsExpected).length > 0 && (
+          {(Object.keys(slotsExpected).length > 0 || pactExpected) && (
             <button
               type="button"
-              onClick={() =>
-                set(
-                  "spellSlots",
-                  Object.entries(slotsExpected)
-                    .map(([lvl, total]) => {
-                      const existing = sheet.spellSlots.find((s) => s.level === Number(lvl));
-                      return { level: Number(lvl), total, available: existing?.available ?? total };
-                    })
-                    .sort((a, b) => a.level - b.level),
-                )
-              }
+              onClick={() => set("spellSlots", rebuildSpellSlots(sheet.spellSlots, classList))}
               style={{ fontSize: "0.8rem" }}
             >
-              Set to expected for {sheet.class || "class"} lvl {sheet.level}
+              {classList.length > 1
+                ? `Set to multiclass slots (level ${sheet.level})`
+                : `Set to expected for ${sheet.class || "class"} lvl ${sheet.level}`}
             </button>
           )}
         </h4>
-        {sheet.spellSlots.map((slot, i) => (
-          <span key={slot.level} style={{ marginRight: "1rem" }}>
-            Lv {slot.level}:{" "}
+        {sheet.spellSlots.map((slot, i) => {
+          const expectedTotal = slot.pool === "pact"
+            ? pactExpected && pactExpected.slotLevel === slot.level ? pactExpected.total : undefined
+            : slotsExpected[slot.level];
+          return (
+          <span key={`${slot.pool ?? "spell"}-${slot.level}`} style={{ marginRight: "1rem" }}>
+            {slot.pool === "pact" ? `Pact ${slot.level}` : `Lv ${slot.level}`}:{" "}
             <input
               type="number"
               min={0}
@@ -3258,11 +3529,12 @@ export function Dnd5eSheet({
               }
               style={{ width: "2.8rem" }}
             />
-            {slotsExpected[slot.level] !== undefined && slotsExpected[slot.level] !== slot.total && (
-              <small style={{ color: "var(--warning)" }}> (expected {slotsExpected[slot.level]})</small>
+            {expectedTotal !== undefined && expectedTotal !== slot.total && (
+              <small style={{ color: "var(--warning)" }}> (expected {expectedTotal})</small>
             )}
           </span>
-        ))}
+          );
+        })}
         {sheet.spellSlots.length < 9 && (
           <button
             type="button"
@@ -3347,10 +3619,16 @@ export function Dnd5eSheet({
            * isn't free, so a stale selection can't burn the wrong slot or silently no-op. */
           function consumeSlot(slotLevel: number) {
             if (candidateSlots.length === 0) return;
-            const target = candidateSlots.find((s) => s.level === slotLevel) ?? candidateSlots[0];
+            const spellSlot = candidateSlots.find((s) => s.level === slotLevel && (s.pool ?? "spell") === "spell");
+            const pactSlot = candidateSlots.find((s) => s.level === slotLevel && s.pool === "pact");
+            const target = spellSlot ?? pactSlot ?? candidateSlots[0];
             set(
               "spellSlots",
-              sheet.spellSlots.map((s) => (s.level === target.level ? { ...s, available: s.available - 1 } : s)),
+              sheet.spellSlots.map((s) =>
+                s.level === target.level && (s.pool ?? "spell") === (target.pool ?? "spell")
+                  ? { ...s, available: s.available - 1 }
+                  : s,
+              ),
             );
           }
 
@@ -3541,6 +3819,7 @@ export function Dnd5eSheet({
           <SpellPickerModal
             characterClass={sheet.class}
             characterLevel={sheet.level}
+            classLevels={classList.map((entry) => ({ name: entry.name, level: entry.level }))}
             // Book of Shadows (Pact of the Tome) cantrips are a separate pool managed only by
             // their own picker below -- excluded here so they don't show pre-checked (which would
             // let un-checking them here silently delete a tome slot) and so a player can still add
@@ -3985,14 +4264,14 @@ export function Dnd5eSheet({
             {(() => {
               const knownNames = knownInvocationNames;
               const knownIds = new Set(SRD_INVOCATIONS.filter((inv) => knownNames.has(inv.name)).map((inv) => inv.id));
-              const expected = expectedInvocationsKnown(sheet.level);
+              const expected = expectedInvocationsKnown(warlockLevel);
               const sensesLines = SRD_INVOCATIONS.filter((inv) => knownIds.has(inv.id) && inv.grants?.sensesText).map(
                 (inv) => inv.grants!.sensesText!,
               );
               return (
                 <>
                   <p style={{ margin: "0.25rem 0" }}>
-                    Known: <strong>{knownNames.size}</strong> (expected {expected} at level {sheet.level})
+                    Known: <strong>{knownNames.size}</strong> (expected {expected} at warlock level {warlockLevel})
                   </p>
                   {sensesLines.length > 0 && (
                     <p style={{ margin: "0.25rem 0" }}>

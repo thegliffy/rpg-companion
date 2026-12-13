@@ -14,6 +14,7 @@ export function SpellPickerModal({
   cantripsOnly = false,
   maxPicks,
   extraSpellIds = new Set<string>(),
+  classLevels,
 }: {
   characterClass: string;
   characterLevel: number;
@@ -30,6 +31,8 @@ export function SpellPickerModal({
   // though the spell's own `classes` doesn't include the chosen class -- e.g. a Hexblade's
   // Shield/Wrathful Smite. Options, not grants; the level cap still applies.
   extraSpellIds?: Set<string>;
+  /** When the character has more than one class, spell level caps follow each class's own level. */
+  classLevels?: { name: string; level: number }[];
 }) {
   const allSpells = useMemo(
     () => [...SRD_SPELLS, ...customSpells.map(customSpellToSrdShape)],
@@ -46,7 +49,10 @@ export function SpellPickerModal({
   const [overrideAllClasses, setOverrideAllClasses] = useState(!characterClassIsBuiltIn || cantripsOnly);
 
   const casterType = casterTypeForClass(selectedClass);
-  const maxLevel = overrideAllClasses || casterType === "none" ? 9 : maxPreparableSpellLevel(selectedClass, characterLevel);
+  const classLevel = classLevels && classLevels.length > 1
+    ? classLevels.find((entry) => entry.name.toLowerCase() === selectedClass.toLowerCase())?.level ?? 0
+    : characterLevel;
+  const maxLevel = overrideAllClasses || casterType === "none" ? 9 : maxPreparableSpellLevel(selectedClass, classLevel);
 
   const eligibleSpells = useMemo(() => {
     const classId = selectedClass.toLowerCase();

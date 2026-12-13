@@ -366,7 +366,21 @@ export const activeEffectSchema = buffEffectSchema.extend({
 });
 export type ActiveEffect = z.infer<typeof activeEffectSchema>;
 
-export const dnd5eSheetSchema = z.object({
+export const classLevelSchema = z.object({
+  name: z.string().max(60),
+  subclass: z.string().max(60).default(""),
+  level: z.number().int().min(1).max(20),
+});
+export type ClassLevel = z.infer<typeof classLevelSchema>;
+
+export const hitDicePoolSchema = z.object({
+  sides: z.number().int().min(4).max(20),
+  total: z.number().int().min(0).max(20),
+  available: z.number().int().min(0).max(20),
+});
+export type HitDicePool = z.infer<typeof hitDicePoolSchema>;
+
+const dnd5eSheetObject = z.object({
   class: z.string().max(60).default(""),
   subclass: z.string().max(60).default(""),
   race: z.string().max(60).default(""),
@@ -374,6 +388,10 @@ export const dnd5eSheetSchema = z.object({
   background: z.string().max(60).default(""),
   alignment: z.string().max(40).default("True Neutral"),
   level: z.number().int().min(1).max(20).default(1),
+  // One row per class. Absent on sheets saved before multiclassing; normalizeDnd5eSheet
+  // fills a single row from class / subclass / level. Two or more rows are authoritative
+  // and `level` becomes their sum (the character's total level).
+  classes: z.array(classLevelSchema).max(20).default([]),
   abilities: z.object({
     str: abilityScoreSchema.default(10),
     dex: abilityScoreSchema.default(10),
@@ -413,9 +431,12 @@ export const dnd5eSheetSchema = z.object({
   // computed live at the point of rolling instead of cached here), a race trait is fixed once
   // chosen, so caching it is safe.
   extraCritDice: z.number().int().min(0).max(5).default(0),
-  hitDice: z.string().max(20).default(""),
+  hitDice: z.string().max(40).default(""),
   hitDiceTotal: z.number().int().min(0).max(20).default(1),
   hitDiceAvailable: z.number().int().min(0).max(20).default(1),
+  // Hit dice split by die size (5d10 and 2d6). Empty on a single-class sheet: the one
+  // pool is inferred from the class hit die plus hitDiceTotal / hitDiceAvailable.
+  hitDicePools: z.array(hitDicePoolSchema).max(8).default([]),
   // Per-level hit die amount (rolled or averaged), CON excluded -- index 0 is level 1's
   // max die value. Combined with the current CON modifier in computeHpMax() so a later
   // CON change (ASI, item, feature) retroactively corrects every level already gained.
@@ -435,9 +456,14 @@ export const dnd5eSheetSchema = z.object({
         total: z.number().int().min(0).max(20),
         // Slots currently unspent (not "used") — restored to `total` on a rest.
         available: z.number().int().min(0).max(20),
+        // "pact" slots are Warlock Pact Magic (their own level and count, regained on a
+        // short rest). Omitted on older sheets; normalize tags a warlock-only caster's
+        // slots as pact and everything else as spell. A multiclass caster can hold both
+        // a pact slot and a spell slot of the same level, so the array is not unique by level.
+        pool: z.enum(["spell", "pact"]).optional(),
       }),
     )
-    .max(9)
+    .max(12)
     .default([]),
   proficienciesText: z.string().max(4000).default(""),
   // Freeform history predating the structured `features` list below (item #45) -- kept as an
@@ -551,7 +577,128 @@ export const dnd5eSheetSchema = z.object({
   uiVariant: z.enum(["auto", "martial", "arcane", "divine", "hybrid", "roll20"]).default("auto"),
 });
 
+type Dnd5eSheetInput = z.infer<typeof dnd5eSheetObject>;
+
+const FULL_OR_HALF_CASTERS = new Set(["bard", "cleric", "druid", "sorcerer", "wizard", "paladin", "ranger"]);
+
+function compactSubclass(subclass: string): string {
+  return subclass.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function isThirdCasterName(name: string, subclass: string): boolean {
+  const id = name.trim().toLowerCase();
+  const sub = compactSubclass(subclass);
+  return (id === "fighter" && sub === "eldritchknight") || (id === "rogue" && sub === "arcanetrickster");
+}
+
+/** A warlock whose other classes don't contribute to the multiclass spell-slot table.
+ * Their saved slots are Pact Magic even when the pool tag was never stored. */
+function isPactOnlyCaster(classes: ClassLevel[]): boolean {
+  if (!classes.some((c) => c.name.trim().toLowerCase() === "warlock")) return false;
+  return !classes.some(
+    (c) => FULL_OR_HALF_CASTERS.has(c.name.trim().toLowerCase()) || isThirdCasterName(c.name, c.subclass),
+  );
+}
+
+function mergeDuplicateClasses(classes: ClassLevel[]): ClassLevel[] {
+  const merged: ClassLevel[] = [];
+  for (const entry of classes) {
+    const key = entry.name.trim().toLowerCase();
+    const existing = merged.find((c) => c.name.trim().toLowerCase() === key);
+    if (!existing) {
+      merged.push({ ...entry });
+      continue;
+    }
+    existing.level = Math.min(20, existing.level + entry.level);
+    if (!existing.subclass && entry.subclass) existing.subclass = entry.subclass;
+  }
+  return merged;
+}
+
+function clampClassLevels(classes: ClassLevel[]): ClassLevel[] {
+  let remaining = 20;
+  const clamped: ClassLevel[] = [];
+  for (const entry of classes) {
+    if (remaining <= 0) break;
+    const level = Math.min(entry.level, remaining);
+    clamped.push({ ...entry, level });
+    remaining -= level;
+  }
+  return clamped;
+}
+
+/** Backfill `classes` from the legacy single class/level, and keep `class`, `subclass`,
+ * and `level` aligned with that list. A single class keeps the legacy fields as the
+ * source of truth so an older sheet, a direct level edit, or the owner class-lock
+ * (which rewrites `class` and not `classes`) still round-trips. */
+export function normalizeDnd5eSheet(sheet: Dnd5eSheetInput): Dnd5eSheetInput {
+  const stored = sheet.classes.filter((c) => c.name.trim() && c.level >= 1);
+  let classes: ClassLevel[];
+  if (stored.length === 0) {
+    classes = sheet.class.trim()
+      ? [{ name: sheet.class, subclass: sheet.subclass, level: sheet.level }]
+      : [];
+  } else if (stored.length === 1) {
+    classes = [
+      {
+        name: sheet.class.trim() || stored[0].name,
+        subclass: sheet.subclass,
+        level: sheet.level,
+      },
+    ];
+  } else {
+    classes = clampClassLevels(mergeDuplicateClasses(stored));
+  }
+  const primary = classes[0];
+  const pactOnly = isPactOnlyCaster(classes);
+  return {
+    ...sheet,
+    classes,
+    class: primary?.name ?? sheet.class,
+    subclass: classes.length > 1 ? (primary?.subclass ?? "") : sheet.subclass,
+    level: classes.length > 1 ? Math.min(20, classes.reduce((sum, c) => sum + c.level, 0)) : sheet.level,
+    spellSlots: sheet.spellSlots.map((slot) => ({
+      ...slot,
+      pool: slot.pool ?? (pactOnly ? "pact" : "spell"),
+    })),
+  };
+}
+
+export const dnd5eSheetSchema = dnd5eSheetObject.transform(normalizeDnd5eSheet);
+
 export type Dnd5eSheetData = z.infer<typeof dnd5eSheetSchema>;
+
+/** Classes on the sheet. One class follows `class` / `subclass` / `level` (they win over a
+ * stale single row). Two or more follow the `classes` list. */
+export function characterClasses(sheet: Pick<Dnd5eSheetData, "class" | "subclass" | "level" | "classes">): ClassLevel[] {
+  if (sheet.classes.length > 1) return sheet.classes;
+  if (!sheet.class.trim() && sheet.classes.length === 0) return [];
+  if (sheet.classes.length === 1 || sheet.class.trim()) {
+    return [
+      {
+        name: sheet.class.trim() || sheet.classes[0]?.name || "",
+        subclass: sheet.subclass,
+        level: sheet.level,
+      },
+    ];
+  }
+  return [];
+}
+
+/** "Fighter 5 / Wizard 2". Empty when the character has no class yet. */
+export function formatClassBreakdown(classes: Pick<ClassLevel, "name" | "level">[]): string {
+  return classes
+    .filter((c) => c.name.trim())
+    .map((c) => `${c.name} ${c.level}`)
+    .join(" / ");
+}
+
+/** Total character level. Multiclass sums class levels; a single class uses `level`. */
+export function totalCharacterLevel(sheet: Pick<Dnd5eSheetData, "class" | "subclass" | "level" | "classes">): number {
+  const classes = characterClasses(sheet);
+  if (classes.length > 1) return Math.min(20, classes.reduce((sum, c) => sum + c.level, 0));
+  return sheet.level;
+}
 
 export function abilityModifier(score: number): number {
   return Math.floor((score - 10) / 2);
