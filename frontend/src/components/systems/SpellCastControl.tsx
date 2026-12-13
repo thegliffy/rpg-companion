@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
-import type { BuffEffect, SpellScaling, SrdSpell, DiceRoll, RollMode, SpellHealing } from "shared";
-import { scaledSpellDamage, naturalD20, critFormula, formatModifier, formatDiceTerm, d20Formula } from "shared";
+import type { BuffEffect, ConditionSource, SpellScaling, SrdSpell, DiceRoll, RollMode, SpellHealing } from "shared";
+import { scaledSpellDamage, naturalD20, critFormula, formatModifier, formatDiceTerm, d20Formula, resolveD20Modifier, withRollReason } from "shared";
 import { RollModeSelect } from "./RollModeSelect";
+import { RollTags } from "./RollTags";
 import { useDiceRoll } from "../../dice/DiceRollContext";
 
 type Phase = "idle" | "rolling" | "done";
@@ -60,6 +61,7 @@ export function SpellCastControl({
   healing = null,
   healingAbilityMod = 0,
   onHeal,
+  conditionSource,
 }: {
   spell: SrdSpell;
   spellAttackBonus: number | null;
@@ -115,6 +117,8 @@ export function SpellCastControl({
    * another character is out of scope -- the DM applies numbers to other targets off-sheet the
    * same way attack/damage rolls already work. */
   onHeal?: (amount: number) => void;
+  /** Active conditions and exhaustion. Spell attacks use the same modifier as weapon attacks. */
+  conditionSource?: ConditionSource;
 }) {
   const { session, setSessionActions } = useDiceRoll();
   const [phase, setPhase] = useState<Phase>("idle");
@@ -123,6 +127,7 @@ export function SpellCastControl({
   // character actually has a higher slot free (see availableSlotLevels).
   const [castLevel, setCastLevel] = useState(spell.level);
   const [rollMode, setRollMode] = useState<RollMode>("normal");
+  const attackMod = conditionSource ? resolveD20Modifier(conditionSource, { kind: "attack" }, rollMode) : null;
   // Alignment-split damage (Spirit-Guardians-style radiant/necrotic) -- when the resolved buff
   // offers a choice, the caster picks one here before casting rather than the type being fixed.
   const [chosenDamageType, setChosenDamageType] = useState<string>(buff?.damageTypeOptions?.[0] ?? "");
@@ -193,8 +198,8 @@ export function SpellCastControl({
       try {
         await session(campaignId, spell.name, async (scopedRoll) => {
           scopedRollRef.current = scopedRoll;
-          const formula = d20Formula(rollMode, spellAttackBonus ?? 0, extraAttackDice);
-          const attackRoll = await scopedRoll(formula, `${spell.name} attack roll`);
+          const formula = d20Formula(attackMod?.mode ?? rollMode, spellAttackBonus ?? 0, extraAttackDice);
+          const attackRoll = await scopedRoll(formula, withRollReason(`${spell.name} attack roll`, attackMod?.tags ?? []));
 
           if (!spell.damageDice) {
             setPhase("done");
@@ -299,6 +304,7 @@ export function SpellCastControl({
       </button>
       {" "}
       <RollModeSelect value={rollMode} onChange={setRollMode} />
+      {attackMod && <RollTags tags={attackMod.tags} />}
       {canUpcast && (
         <label style={{ marginLeft: "0.4rem", fontSize: "0.85rem" }}>
           at level{" "}

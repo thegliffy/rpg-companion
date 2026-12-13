@@ -18,6 +18,7 @@ import * as charactersApi from "../api/characters";
 import { useAuth } from "../context/AuthContext";
 import { TYPE_LABELS, SYSTEM_LABELS } from "./CustomContentManager";
 import { card } from "../styles";
+import { GrimoireSettingsSection } from "../components/GrimoireSettingsSection";
 
 const ROLES: GlobalRole[] = ["player", "dm", "admin"];
 const CONTENT_TYPES = CUSTOM_CONTENT_TYPES_BY_SYSTEM.dnd5e;
@@ -794,6 +795,7 @@ export function AdminPanel({
               )}
             </>
           )}
+          <GrimoireSettingsSection />
         </div>
       )}
     </div>

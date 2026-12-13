@@ -193,7 +193,10 @@ export const DICE_FORMULA_PATTERN = /^[0-9dD+\-*/().,! <>=khlrxKHLRX]+$/;
 
 export const createRollSchema = z.object({
   formula: z.string().trim().min(1).max(100).regex(DICE_FORMULA_PATTERN, "Invalid dice formula"),
-  label: z.string().trim().max(60).optional(),
+  // Room for a roll name plus the condition reasons ("Disadv: Poisoned, …, Cancels to normal").
+  // The dice log and the roll modal both show this string, so it has to fit the longest
+  // automatic tag list rather than a bare "Stealth check".
+  label: z.string().trim().max(320).optional(),
 });
 
 export type CreateRollInput = z.infer<typeof createRollSchema>;

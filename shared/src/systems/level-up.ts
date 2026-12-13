@@ -7,12 +7,14 @@ import {
   DND5E_SKILLS,
   abilityModifier,
   attackBonus,
+  characterClasses,
   classHitDie,
   computeHpMax,
   effectiveAbilityScore,
   effectiveAC,
   effectiveDarkvision,
   effectiveSpeed,
+  formatClassBreakdown,
   formatModifier,
   initiativeBonus,
   isSaveProficient,
@@ -41,6 +43,7 @@ import {
   unlockedArcanumTiers,
   usesSpellbook,
 } from "./class-progression.js";
+import { detectLeveledClass, levelInClass, spellSlotLabel } from "./multiclass.js";
 import { cantripScaleMultiplier, scaledCantripDamage } from "./srd-spell-scaling.js";
 import { SRD_SPELLS, type SrdSpell } from "./srd-spells.js";
 import { classFeatureDescription } from "./srd-class-features.js";
@@ -77,6 +80,8 @@ export interface LevelUpPending {
   invocation?: boolean;
   pactBoon?: boolean;
   feat?: boolean;
+  /** The celebration is open, but the player hasn't chosen which class gains the level. */
+  classChoice?: boolean;
 }
 
 export interface LevelUpResourceSnap {
@@ -231,10 +236,32 @@ function findSrdSpell(spell: { srdId?: string; name: string }): SrdSpell | undef
   return SRD_SPELLS.find((s) => s.name.toLowerCase() === spell.name.trim().toLowerCase());
 }
 
-function slotTotals(sheet: Dnd5eSheetData): Map<number, number> {
-  const totals = new Map<number, number>();
-  for (const slot of sheet.spellSlots) totals.set(slot.level, (totals.get(slot.level) ?? 0) + slot.total);
+function slotTotals(sheet: Dnd5eSheetData): Map<string, number> {
+  const mixed =
+    sheet.spellSlots.some((slot) => slot.pool === "pact") &&
+    sheet.spellSlots.some((slot) => (slot.pool ?? "spell") === "spell");
+  const totals = new Map<string, number>();
+  for (const slot of sheet.spellSlots) {
+    const label = spellSlotLabel(slot, mixed);
+    totals.set(label, (totals.get(label) ?? 0) + slot.total);
+  }
   return totals;
+}
+
+function hitDiceText(sheet: Dnd5eSheetData, fallbackDie: number): string {
+  if (sheet.hitDicePools.length > 1) {
+    return sheet.hitDicePools
+      .filter((pool) => pool.total > 0)
+      .sort((a, b) => b.sides - a.sides)
+      .map((pool) => `${pool.total}d${pool.sides}`)
+      .join(" + ");
+  }
+  if (sheet.hitDicePools.length === 1) {
+    const pool = sheet.hitDicePools[0];
+    return `${pool.total} × d${pool.sides}`;
+  }
+  const sides = classHitDie(sheet.class) ?? fallbackDie;
+  return `${sheet.hitDiceTotal} × d${sides}`;
 }
 
 function lineMap(lines: string[]): Map<string, string> {
@@ -276,16 +303,25 @@ function levelSection(input: LevelUpSummaryInput, hitDie: number): LevelUpSectio
   const { before, after } = input;
   const rows: LevelUpRow[] = [
     { label: "Level", before: String(before.level), after: String(after.level) },
-    {
-      label: "Hit dice",
-      before: `${before.hitDiceTotal} × d${hitDie}`,
-      after: `${after.hitDiceTotal} × d${hitDie}`,
-      note:
-        before.hitDiceAvailable !== after.hitDiceAvailable
-          ? `${before.hitDiceAvailable} available before, ${after.hitDiceAvailable} available now.`
-          : undefined,
-    },
   ];
+  const leveled = detectLeveledClass(before, after);
+  const afterClasses = characterClasses(after);
+  if (afterClasses.length > 1 || leveled?.isNew) {
+    rows.push({
+      label: "Classes",
+      before: formatClassBreakdown(characterClasses(before)) || "—",
+      after: formatClassBreakdown(afterClasses) || "—",
+    });
+  }
+  rows.push({
+    label: "Hit dice",
+    before: hitDiceText(before, hitDie),
+    after: hitDiceText(after, hitDie),
+    note:
+      before.hitDiceAvailable !== after.hitDiceAvailable
+        ? `${before.hitDiceAvailable} available before, ${after.hitDiceAvailable} available now.`
+        : undefined,
+  });
   return { id: "level", title: "Level and hit dice", rows };
 }
 
@@ -518,7 +554,11 @@ function derivedSection(input: LevelUpSummaryInput): LevelUpSection | null {
 function featuresSection(input: LevelUpSummaryInput, pending: Required<LevelUpPending>): LevelUpSection | null {
   const { before, after } = input;
   const beforeByName = new Map(before.features.map((feature) => [feature.name.trim().toLowerCase(), feature]));
-  const classNames = new Set(classFeaturesBetween(after.class, before.level, after.level).map((name) => name.toLowerCase()));
+  const leveled = detectLeveledClass(before, after);
+  const featureClass = leveled?.name ?? after.class;
+  const featureFrom = leveled?.fromLevel ?? before.level;
+  const featureTo = leveled?.toLevel ?? after.level;
+  const classNames = new Set(classFeaturesBetween(featureClass, featureFrom, featureTo).map((name) => name.toLowerCase()));
   const generic = / feature$/i;
 
   const cards: LevelUpFeature[] = [];
@@ -538,8 +578,9 @@ function featuresSection(input: LevelUpSummaryInput, pending: Required<LevelUpPe
         : "subclass";
     let description = withMechanics(lookupDescription(feature.name, feature.description, input.featureDescriptions), feature);
     if (!description) description = "Granted at this level. Record what it does on Features & traits if it isn't covered above.";
-    if (source === "class" && after.subclass && /^(primal path|bard college|divine domain|druid circle|martial archetype|monastic tradition|sacred oath|ranger archetype|roguish archetype|sorcerous origin|otherworldly patron|arcane tradition)$/i.test(feature.name.trim())) {
-      description = `${description} Yours is ${after.subclass}.`;
+    const subclassName = leveled?.subclass || after.subclass;
+    if (source === "class" && subclassName && /^(primal path|bard college|divine domain|druid circle|martial archetype|monastic tradition|sacred oath|ranger archetype|roguish archetype|sorcerous origin|otherworldly patron|arcane tradition)$/i.test(feature.name.trim())) {
+      description = `${description} Yours is ${subclassName}.`;
     }
     cards.push({ name: feature.name, description, kind: upgraded ? "upgraded" : "new", source });
   }
@@ -547,7 +588,7 @@ function featuresSection(input: LevelUpSummaryInput, pending: Required<LevelUpPe
   const specific = cards.some((card) => !generic.test(card.name));
   const visible = specific ? cards.filter((card) => !generic.test(card.name)) : cards;
 
-  for (const name of classFeaturesBetween(after.class, before.level, after.level)) {
+  for (const name of classFeaturesBetween(featureClass, featureFrom, featureTo)) {
     if (/ability score improvement/i.test(name)) continue;
     const key = name.trim().toLowerCase();
     if (!beforeByName.has(key)) continue;
@@ -563,7 +604,7 @@ function featuresSection(input: LevelUpSummaryInput, pending: Required<LevelUpPe
 
   const notes: string[] = [];
   if (pending.invocation) {
-    const known = expectedInvocationsKnown(after.level);
+    const known = expectedInvocationsKnown(levelInClass(after, "warlock") || after.level);
     notes.push(
       `You can know ${known} Eldritch Invocation${known === 1 ? "" : "s"} at this level. Choose one below — its rules text is added to your features.`,
     );
@@ -588,36 +629,47 @@ function spellcastingSection(input: LevelUpSummaryInput, pending: Required<Level
 
   const slotsBefore = slotTotals(before);
   const slotsAfter = slotTotals(after);
-  const levels = [...new Set([...slotsBefore.keys(), ...slotsAfter.keys()])].sort((a, b) => a - b);
+  const levels = [...new Set([...slotsBefore.keys(), ...slotsAfter.keys()])];
   let gainedHigher = 0;
   for (const level of levels) {
     const from = slotsBefore.get(level) ?? 0;
     const to = slotsAfter.get(level) ?? 0;
     if (from === to) continue;
-    if (from === 0 && to > 0) gainedHigher = Math.max(gainedHigher, level);
+    const levelMatch = /^(\d+)/.exec(level);
+    if (from === 0 && to > 0 && levelMatch && !level.startsWith("Pact")) gainedHigher = Math.max(gainedHigher, Number(levelMatch[1]));
     rows.push({
-      label: `${ordinal(level)}-level slots`,
+      label: level,
       before: from === 0 ? "—" : String(from),
       after: to === 0 ? "—" : String(to),
     });
   }
   if (gainedHigher > 0) notes.push(`You can now cast ${ordinal(gainedHigher)}-level spells.`);
-  if (rows.length > 0 && casterTypeForClass(after.class) === "pact") {
-    notes.push("Pact Magic slots are all of your highest slot level, and they come back on a short or long rest. Gaining a new slot level replaces the old ones.");
+  const leveledForSpells = detectLeveledClass(before, after);
+  const afterClasses = characterClasses(after);
+  if (rows.length > 0 && afterClasses.length > 1 && slotsAfter.size > 0 && [...slotsAfter.keys()].some((label) => !label.startsWith("Pact"))) {
+    notes.push(
+      "Spell slots follow the multiclass spellcaster table. Full casters add their class level, paladins and rangers add half (rounded down), and an Eldritch Knight or Arcane Trickster adds one third (rounded down). You still learn and prepare spells as each class separately.",
+    );
+  }
+  if (rows.length > 0 && (casterTypeForClass(after.class) === "pact" || (levelInClass(after, "warlock") > 0 && afterClasses.length > 1))) {
+    notes.push("Pact Magic slots are all of your highest warlock slot level, and they come back on a short or long rest. They stay separate from your other spell slots. Gaining a new pact slot level replaces the old ones.");
   }
 
-  const knownBefore = expectedSpellsKnown(before.class, before.level);
-  const knownAfter = expectedSpellsKnown(after.class, after.level);
+  const knownClass = leveledForSpells?.name ?? after.class;
+  const knownFrom = leveledForSpells?.fromLevel ?? before.level;
+  const knownTo = leveledForSpells?.toLevel ?? after.level;
+  const knownBefore = knownFrom > 0 ? expectedSpellsKnown(knownClass, knownFrom) : null;
+  const knownAfter = expectedSpellsKnown(knownClass, knownTo);
   if (knownAfter !== null && knownAfter !== knownBefore) {
     rows.push({
       label: "Spells known",
       before: String(knownBefore ?? 0),
       after: String(knownAfter),
-      note: "Open the spell list and add the new spells. This is the class table's maximum, not a count of what's already on the sheet.",
+      note: `Open the spell list and add the new ${knownClass} spells. This is that class's table, not a count of what's already on the sheet.`,
     });
   }
-  const cantripsBefore = expectedCantripsKnown(before.class, before.level);
-  const cantripsAfter = expectedCantripsKnown(after.class, after.level);
+  const cantripsBefore = knownFrom > 0 ? expectedCantripsKnown(knownClass, knownFrom) : null;
+  const cantripsAfter = expectedCantripsKnown(knownClass, knownTo);
   if (cantripsAfter !== null && cantripsAfter !== cantripsBefore) {
     rows.push({
       label: "Cantrips known",
@@ -626,7 +678,11 @@ function spellcastingSection(input: LevelUpSummaryInput, pending: Required<Level
       note: "Choose the new cantrip from your class list.",
     });
   }
-  if (preparedCasterAbility(after.class)) {
+  if (
+    preparedCasterAbility(knownClass) ||
+    characterClasses(before).some((entry) => preparedCasterAbility(entry.name)) ||
+    characterClasses(after).some((entry) => preparedCasterAbility(entry.name))
+  ) {
     const preparedBefore = maxPreparedSpells(before);
     const preparedAfter = maxPreparedSpells(after);
     if (preparedBefore !== preparedAfter) {
@@ -639,14 +695,16 @@ function spellcastingSection(input: LevelUpSummaryInput, pending: Required<Level
     }
   }
 
-  if (normalizeClassId(after.class) === "warlock") {
-    const invocationsBefore = expectedInvocationsKnown(before.level);
-    const invocationsAfter = expectedInvocationsKnown(after.level);
+  const warlockBefore = levelInClass(before, "warlock");
+  const warlockAfter = levelInClass(after, "warlock");
+  if (warlockAfter > 0 && warlockBefore !== warlockAfter) {
+    const invocationsBefore = expectedInvocationsKnown(warlockBefore);
+    const invocationsAfter = expectedInvocationsKnown(warlockAfter);
     if (invocationsBefore !== invocationsAfter) {
       rows.push({ label: "Invocations known", before: String(invocationsBefore), after: String(invocationsAfter) });
     }
-    const tiersBefore = new Set(unlockedArcanumTiers(before.level));
-    for (const tier of unlockedArcanumTiers(after.level)) {
+    const tiersBefore = new Set(unlockedArcanumTiers(warlockBefore));
+    for (const tier of unlockedArcanumTiers(warlockAfter)) {
       if (tiersBefore.has(tier)) continue;
       const chosen = after.mysticArcanum.find((entry) => entry.spellLevel === tier);
       rows.push({
@@ -801,7 +859,40 @@ export function buildLevelUpSummary(input: LevelUpSummaryInput): LevelUpSummary 
     invocation: Boolean(input.pending?.invocation),
     pactBoon: Boolean(input.pending?.pactBoon),
     feat: Boolean(input.pending?.feat),
+    classChoice: Boolean(input.pending?.classChoice),
   };
+  const afterClasses = characterClasses(input.after);
+  const className = afterClasses.length > 1 ? formatClassBreakdown(afterClasses) : input.after.class;
+  const subclassName = afterClasses.length > 1 ? "" : input.after.subclass;
+  if (pending.classChoice && input.before.level === input.after.level) {
+    return {
+      fromLevel: input.before.level,
+      toLevel: input.before.level + 1,
+      className,
+      subclassName,
+      headline: `Level ${input.before.level} → Level ${input.before.level + 1}`,
+      highlights: [],
+      sections: [
+        {
+          id: "level",
+          title: "Level and hit dice",
+          rows: [
+            {
+              label: "Level",
+              before: String(input.before.level),
+              after: String(input.before.level + 1),
+              note: "Your total level. The class you choose decides the hit die, features, and spell slots.",
+            },
+          ],
+          notes: [
+            "Add a level to a class you already have, or take the first level of a new class. A new class lists its ability prerequisites and the proficiencies you actually gain. Saving throws are not among them. A Dungeon Master can waive a prerequisite.",
+          ],
+        },
+      ],
+      pending,
+      complete: false,
+    };
+  }
   const sections = [
     levelSection(input, hitDie),
     hpSection(input, hitDie, pending.hp),
@@ -813,12 +904,13 @@ export function buildLevelUpSummary(input: LevelUpSummaryInput): LevelUpSummary 
     proficienciesSection(input),
   ].filter((item): item is LevelUpSection => item !== null);
 
-  const complete = !pending.hp && !pending.asi && !pending.wizardSpells && !pending.invocation && !pending.pactBoon && !pending.feat;
+  const complete =
+    !pending.hp && !pending.asi && !pending.wizardSpells && !pending.invocation && !pending.pactBoon && !pending.feat && !pending.classChoice;
   return {
     fromLevel: input.before.level,
     toLevel: input.after.level,
-    className: input.after.class,
-    subclassName: input.after.subclass,
+    className,
+    subclassName,
     headline: `Level ${input.before.level} → Level ${input.after.level}`,
     highlights: buildHighlights(sections),
     sections,

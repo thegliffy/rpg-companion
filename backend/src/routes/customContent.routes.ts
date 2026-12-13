@@ -6,7 +6,7 @@ import {
   customContentDataSchemaFor as dataSchemaFor,
   CUSTOM_CONTENT_TYPES_BY_SYSTEM,
 } from "shared";
-import type { CustomContentType, ImportCustomContentResult } from "shared";
+import type { CustomContentType } from "shared";
 import { requireAuth, requireGlobalRole, requireAdmin } from "../middleware/auth.js";
 import { requireCustomContentOwnerOrManager } from "../middleware/customContent.js";
 import { describeSchemaIssues } from "../lib/schemaErrors.js";
@@ -20,6 +20,7 @@ import {
   approveCustomContent,
   unapproveCustomContent,
   deleteCustomContent,
+  importCustomContentBatch,
 } from "../services/customContent.service.js";
 import { findDuplicateContent } from "../services/contentDedupe.service.js";
 import { generateImage, AiUnavailableError } from "../services/ai.service.js";
@@ -92,75 +93,7 @@ customContentRouter.post("/import", requireGlobalRole("dm", "admin"), async (req
     res.status(400).json({ error: "Invalid input", issues: parsed.error.issues });
     return;
   }
-  const { system, items } = parsed.data;
-  const userId = req.authUserId!;
-
-  // Dedup scope is deliberately "this user's own items in this system" only -- an import
-  // updating someone else's content (even an admin's) would need its own authorization story,
-  // so a name collision with another user's item just creates a second, separate row rather
-  // than silently overwriting content the importer doesn't own.
-  const ownItems = listVisibleCustomContent(userId).filter(
-    (i) => i.createdByUserId === userId && i.system === system,
-  );
-
-  const results: ImportCustomContentResult[] = [];
-  for (let index = 0; index < items.length; index++) {
-    const row = items[index];
-    if (!CUSTOM_CONTENT_TYPES_BY_SYSTEM[system].includes(row.type)) {
-      results.push({
-        index,
-        name: row.name,
-        type: row.type,
-        status: "error",
-        error: `"${row.type}" is not a valid custom-content type for ${system}`,
-      });
-      continue;
-    }
-
-    const rowSchema = dataSchemaFor(row.type);
-    const dataParsed = rowSchema.safeParse(row.data);
-    if (!dataParsed.success) {
-      const described = describeSchemaIssues(rowSchema, dataParsed.error.issues);
-      results.push({
-        index,
-        name: row.name,
-        type: row.type,
-        status: "error",
-        error: "Invalid data",
-        issues: dataParsed.error.issues.map((i, n) => ({ path: i.path, message: described[n] ?? i.message })),
-      });
-      continue;
-    }
-
-    // Case-insensitive (type, name) match against the importer's own items -- re-uploading a
-    // corrected pack updates existing rows instead of duplicating them.
-    const existing = ownItems.find(
-      (i) => i.type === row.type && i.name.trim().toLowerCase() === row.name.trim().toLowerCase(),
-    );
-    if (existing) {
-      await updateCustomContent(existing.id, { name: row.name.trim(), data: dataParsed.data });
-      results.push({ index, name: row.name, type: row.type, status: "updated", id: existing.id });
-    } else {
-      const created = await createCustomContent(userId, row.type, system, row.name.trim(), dataParsed.data);
-      results.push({ index, name: row.name, type: row.type, status: "created", id: created.id });
-      // So a later row in the *same* pack with the same (type, name) updates this one instead
-      // of creating a second duplicate within one import.
-      ownItems.push({
-        id: created.id,
-        type: row.type,
-        system,
-        createdByUserId: userId,
-        createdByUsername: "",
-        name: row.name.trim(),
-        data: dataParsed.data,
-        status: "pending",
-        approvedByUserId: null,
-        approvedAt: null,
-        createdAt: "",
-      });
-    }
-  }
-
+  const results = await importCustomContentBatch(req.authUserId!, parsed.data.system, parsed.data.items);
   res.json({ results });
 });
 

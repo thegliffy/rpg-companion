@@ -57,7 +57,16 @@ export function buildFacts(
   if (row.system === "dnd5e" && sheetData && typeof sheetData === "object") {
     const s = sheetData as Record<string, unknown>;
     const str = (k: string) => (typeof s[k] === "string" && s[k] ? (s[k] as string) : undefined);
-    facts.class = str("class");
+    const classRows = Array.isArray(s.classes) ? s.classes : [];
+    const breakdown = classRows
+      .filter((row): row is { name: string; level: number } => {
+        if (!row || typeof row !== "object") return false;
+        const entry = row as { name?: unknown; level?: unknown };
+        return typeof entry.name === "string" && entry.name.length > 0 && typeof entry.level === "number";
+      })
+      .map((row) => `${row.name} ${row.level}`)
+      .join(" / ");
+    facts.class = classRows.length > 1 && breakdown ? breakdown : str("class");
     facts.subclass = str("subclass");
     facts.race = str("race");
     facts.subrace = str("subrace");
