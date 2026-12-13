@@ -2,7 +2,7 @@
 // and named class features by level, SRD 5.1 (CC-BY-4.0), sourced from the open
 // 5e-bits/5e-database project. Feature names only — no rules text.
 import type { Dnd5eAbility, Dnd5eSheetData } from "./dnd5e.js";
-import { abilityModifier, effectiveAbilityScore } from "./dnd5e.js";
+import { abilityModifier, characterClasses, effectiveAbilityScore } from "./dnd5e.js";
 import { cantripScaleMultiplier } from "./srd-spell-scaling.js";
 
 // Recommended ability-score priority order per class, general D&D community
@@ -522,11 +522,30 @@ export function preparedCasterAbility(className: string): Dnd5eAbility | null {
   return PREPARED_CASTER_ABILITY[normalizeClassId(className)] ?? null;
 }
 
-/** How many spells a prepared caster can have prepared: ability modifier + level (min 1). */
+/** How many spells prepared casters can have ready.
+ * One prepared class: its level + spellcasting ability modifier (minimum 1), matching the
+ * sheet's long-standing single-class count. Several prepared classes add each class's own
+ * count. Paladin and ranger, once multiclassed, prepare from half their class level (rounded
+ * down), the same figure the multiclass rules use for their caster contribution. */
 export function maxPreparedSpells(sheet: Dnd5eSheetData): number {
-  const ability = preparedCasterAbility(sheet.class);
-  if (!ability) return 0;
-  return Math.max(1, abilityModifier(effectiveAbilityScore(sheet, ability)) + sheet.level);
+  const classes = characterClasses(sheet);
+  const prepared = classes.filter((entry) => preparedCasterAbility(entry.name));
+  if (prepared.length === 0) return 0;
+  if (classes.length <= 1) {
+    const ability = preparedCasterAbility(prepared[0].name);
+    if (!ability) return 0;
+    return Math.max(1, abilityModifier(effectiveAbilityScore(sheet, ability)) + prepared[0].level);
+  }
+  let total = 0;
+  for (const entry of prepared) {
+    const ability = preparedCasterAbility(entry.name);
+    if (!ability) continue;
+    const id = normalizeClassId(entry.name);
+    const levels = id === "paladin" || id === "ranger" ? Math.floor(entry.level / 2) : entry.level;
+    if (levels <= 0) continue;
+    total += Math.max(1, abilityModifier(effectiveAbilityScore(sheet, ability)) + levels);
+  }
+  return total;
 }
 
 /** Wizard-only: has a personal spellbook, restricting which spells can be prepared. */
