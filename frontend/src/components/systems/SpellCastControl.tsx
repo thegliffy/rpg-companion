@@ -6,6 +6,24 @@ import { useDiceRoll } from "../../dice/DiceRollContext";
 
 type Phase = "idle" | "rolling" | "done";
 
+/** V/S/M for the cast row. A short material note stays inline; a long SRD sentence stays in the
+ * rules panel, with only a consumed flag here so the button row doesn't grow a paragraph. */
+function castComponentNote(spell: SrdSpell): string | null {
+  const c = spell.components;
+  if (!c || (!c.verbal && !c.somatic && !c.material)) return null;
+  const parts: string[] = [];
+  if (c.verbal) parts.push("V");
+  if (c.somatic) parts.push("S");
+  if (c.material) parts.push("M");
+  const letters = parts.join(", ");
+  const cost = c.materialCost.trim();
+  if (c.material && cost && cost.length <= 90) {
+    return `${letters} — ${cost}${c.materialConsumed ? ", consumed" : ""}`;
+  }
+  if (c.materialConsumed) return `${letters} — consumed`;
+  return letters;
+}
+
 interface ExtraDamage {
   id: string;
   label: string;
@@ -267,6 +285,8 @@ export function SpellCastControl({
     }
   }
 
+  const componentNote = castComponentNote(spell);
+
   return (
     <div style={{ marginTop: "0.25rem" }}>
       <button
@@ -312,17 +332,8 @@ export function SpellCastControl({
           {replacesConcentration ? `(concentration — drops ${replacesConcentration})` : "(concentration)"}
         </small>
       )}
-      {spell.components && (spell.components.verbal || spell.components.somatic || spell.components.material) && (
-        <small style={{ marginLeft: "0.4rem", color: "var(--text-muted)" }}>
-          (
-          {[spell.components.verbal && "V", spell.components.somatic && "S", spell.components.material && "M"]
-            .filter(Boolean)
-            .join(", ")}
-          {spell.components.material && spell.components.materialCost
-            ? ` — ${spell.components.materialCost}${spell.components.materialConsumed ? ", consumed" : ""}`
-            : ""}
-          )
-        </small>
+      {componentNote && (
+        <small style={{ marginLeft: "0.4rem", color: "var(--text-muted)" }}>({componentNote})</small>
       )}
       {healing && (
         <small style={{ marginLeft: "0.4rem", color: "var(--text-muted)" }}>

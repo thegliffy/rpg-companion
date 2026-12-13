@@ -1,6 +1,8 @@
 // SRD 5.1 spell reference data (CC-BY-4.0), sourced from the open
 // 5e-bits/5e-database project: https://github.com/5e-bits/5e-database
-// Trimmed to mechanically relevant fields only (no spell description text).
+// Mechanical fields only. Rules text, components, save/area notes, and the
+// "At Higher Levels" paragraph live in srd-spell-details.ts and are applied
+// with withSpellRules() so this list stays small enough to import everywhere.
 import type { Dnd5eAbility } from "./dnd5e.js";
 
 export interface SrdSpell {
@@ -19,20 +21,21 @@ export interface SrdSpell {
   /** Requires concentration. Backfilled from the SRD's "Concentration, up to X" durations,
    * whose "Concentration, " prefix the 5e-database import stripped -- "Up to X" is what survives. */
   concentration?: boolean;
-  /** Prose description (#121) -- always undefined for SRD spells (deliberately not carried by
-   * this file, see the header comment); populated only when adapting a custom spell via
-   * customSpellToSrdShape, so a custom spell's rules text flows through the same render paths a
-   * cast control or spell picker already uses for SRD spells. */
+  /** Prose rules text. Undefined on raw SRD_SPELLS rows (see srd-spell-details.ts); set for a
+   * custom spell via customSpellToSrdShape, and filled for SRD spells by withSpellRules(). */
   description?: string;
+  /** SRD "At Higher Levels" paragraph. Undefined on raw SRD rows and on custom spells (those use
+   * scalingNote); filled for SRD spells by withSpellRules(). */
+  higherLevel?: string;
   /** SRD class ids (lowercase) that can cast this spell, e.g. ["wizard", "sorcerer"]. */
   classes: string[];
-  /** Verbal/Somatic/Material components (#182) -- same "always undefined for SRD spells,
-   * populated only via customSpellToSrdShape" convention as `description` above; retrofitting
-   * every SRD_SPELLS entry with components wasn't worth the diff for a handful of consumers. */
+  /** Verbal/Somatic/Material components. Undefined on raw SRD rows; set for a custom spell via
+   * customSpellToSrdShape, and filled for SRD spells by withSpellRules(). materialCost is the
+   * material sentence (a gp cost, a focus, or both), not a parsed number. */
   components?: { verbal: boolean; somatic: boolean; material: boolean; materialConsumed: boolean; materialCost: string };
   /** Lightweight structured save-effect riders (#182) -- "none" | "half" | "negates", a short
-   * imposed-condition note, and a short area-of-effect note. Same SRD-undefined convention as
-   * `description`/`components` above. */
+   * imposed-condition note, and a short area-of-effect note. Undefined on raw SRD rows; withSpellRules()
+   * fills saveEffect and areaOfEffect when the SRD states them unambiguously. */
   saveEffect?: "none" | "half" | "negates";
   conditionImposed?: string;
   areaOfEffect?: string;
