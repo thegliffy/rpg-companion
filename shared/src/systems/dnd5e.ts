@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { adjustedMovementSpeed } from "./roll-modifiers.js";
+import type { ConditionSource } from "./roll-modifiers.js";
 
 export const DND5E_ABILITIES = ["str", "dex", "con", "int", "wis", "cha"] as const;
 export type Dnd5eAbility = (typeof DND5E_ABILITIES)[number];
@@ -817,8 +819,8 @@ export function activeEffectAcBonus(sheet: Dnd5eSheetData): number {
 
 /** Walking speed after active effects (#174): every effect's flat bonus is added first, then
  * every multiplier applied, so Longstrider's +10 and Boots of Speed's doubling compose the way
- * the rules read (you double your *current* speed). Floored at 0 and rounded down -- 5e speeds
- * are whole feet. */
+ * the rules read (you double your *current* speed). Exhaustion and speed-zero conditions are
+ * applied last, so they change the derived number without writing `sheet.speed`. Floored at 0. */
 export function effectiveSpeed(sheet: Dnd5eSheetData): number {
   // Always-on feat/feature speed (#182, Mobile's +10) is added alongside the base speed, same
   // "flat bonus before any multiplier" treatment a temporary buff's speedBonus already gets --
@@ -826,7 +828,17 @@ export function effectiveSpeed(sheet: Dnd5eSheetData): number {
   let speed = sheet.speed + featBonusTotal(sheet, "speedBonus");
   for (const e of sheet.activeEffects) speed += e.speedBonus;
   for (const e of sheet.activeEffects) speed *= e.speedMultiplier;
-  return Math.max(0, Math.floor(speed));
+  return adjustedMovementSpeed(Math.max(0, speed), conditionSourceFromSheet(sheet));
+}
+
+/** The slice of a sheet that roll and movement modifiers read. Armor stealth is resolved here
+ * so callers don't re-implement "equipped body armor, not a shield". */
+export function conditionSourceFromSheet(sheet: Dnd5eSheetData): ConditionSource {
+  return {
+    conditions: sheet.conditions,
+    exhaustionLevel: sheet.exhaustionLevel,
+    armorStealthDisadvantage: hasArmorStealthDisadvantage(sheet),
+  };
 }
 
 /** A human-readable AC breakdown ("Chain Shirt 13 + Dex +2 + Shield +2"), or null when no

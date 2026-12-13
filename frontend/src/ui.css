@@ -1987,6 +1987,78 @@ button.auth-switch:focus-visible {
   }
 }
 
+.roll-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+  align-items: center;
+  vertical-align: middle;
+}
+
+.roll-tag {
+  display: inline-block;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  color: var(--danger);
+  font-size: 0.68rem;
+  font-weight: 750;
+  letter-spacing: 0.01em;
+  line-height: 1.35;
+  text-transform: none;
+}
+
+.roll-tag--adv {
+  background: color-mix(in srgb, var(--success) 16%, transparent);
+  color: var(--success);
+}
+
+.roll-tag--cancel {
+  background: color-mix(in srgb, var(--text-muted) 18%, transparent);
+  color: var(--text-muted);
+}
+
+.roll-tag--fail {
+  background: color-mix(in srgb, var(--danger) 28%, transparent);
+}
+
+.roll-tags--indent {
+  margin: 0 0 0.15rem 1.45rem;
+}
+
+.vital .roll-tags,
+.stat-cell .roll-tags {
+  justify-content: center;
+}
+
+.condition-effects {
+  display: grid;
+  gap: 0.25rem;
+  margin-top: 0.45rem;
+}
+
+.condition-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+}
+
+.roll-tags-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+  margin-right: 0.55rem;
+}
+
+.roll-tags-group__label {
+  font-size: 0.68rem;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
 @media (max-width: 640px) {
   .level-up-overlay {
     padding: 0;

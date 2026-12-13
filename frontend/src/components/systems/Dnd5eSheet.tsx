@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   RollMode,
+  D20Context,
   Character,
   Dnd5eSheetData,
   Dnd5eAbility,
@@ -44,8 +45,13 @@ import {
   srdArmorToInventoryArmor,
   customItemArmorPayload,
   acBreakdownText,
-  hasArmorStealthDisadvantage,
   armorOverlapWarning,
+  conditionSourceFromSheet,
+  resolveD20Modifier,
+  withRollReason,
+  adjustHpMax,
+  adjustedMovementSpeed,
+  movementAdjustment,
   casterTypeForClass,
   expectedSpellsKnown,
   expectedCantripsKnown,
@@ -138,6 +144,7 @@ import { WizardSpellbookPicker } from "./WizardSpellbookPicker";
 import { PrepareSpellsModal } from "./PrepareSpellsModal";
 import { FeatPickerModal } from "./FeatPickerModal";
 import { RollModeSelect } from "./RollModeSelect";
+import { ConditionEffectNotes, RollTags } from "./RollTags";
 import { WildShapePanel } from "./WildShapePanel";
 import { FamiliarPanel } from "./FamiliarPanel";
 import { CompanionPanel } from "./CompanionPanel";
@@ -527,11 +534,22 @@ export function Dnd5eSheet({
   // combined into the same 1d20 formula as the flat bonus, matching how AttackRollControl builds
   // its own attack-roll formula. Only the saving-throw call site passes any; skill/ability checks
   // never do, since Bless (and buffs like it) affect only attack rolls and saving throws.
-  async function rollCheck(key: string, bonus: number, label: string, extraDice: string[] = []) {
+  async function rollCheck(key: string, bonus: number, label: string, context: D20Context, extraDice: string[] = []) {
     if (readOnly) return;
+    const resolved = resolveD20Modifier(conditionSourceFromSheet(sheet), context, rollMode);
+    if (resolved.autoFail.length > 0) {
+      setRollResults((prev) => ({ ...prev, [key]: resolved.tags.join(" · ") }));
+      setRollMode("normal");
+      return;
+    }
     try {
-      const roll = await diceRoll(character.campaignId, d20Formula(rollMode, bonus, extraDice), label);
-      setRollResults((prev) => ({ ...prev, [key]: roll.breakdown }));
+      const roll = await diceRoll(
+        character.campaignId,
+        d20Formula(resolved.mode, bonus, extraDice),
+        withRollReason(label, resolved.tags),
+      );
+      const note = resolved.tags.length > 0 ? ` (${resolved.tags.join(", ")})` : "";
+      setRollResults((prev) => ({ ...prev, [key]: `${roll.breakdown}${note}` }));
       setRollMode("normal");
     } catch (err) {
       setRollResults((prev) => ({ ...prev, [key]: err instanceof Error ? err.message : "Roll failed" }));
@@ -542,8 +560,14 @@ export function Dnd5eSheet({
     setDeathSaveBusy(true);
     setError(null);
     try {
-      const roll = await diceRoll(character.campaignId, d20Formula(rollMode, 0), "Death save");
+      const resolved = resolveD20Modifier(conditionSourceFromSheet(sheet), { kind: "death" }, rollMode);
+      const roll = await diceRoll(
+        character.campaignId,
+        d20Formula(resolved.mode, 0),
+        withRollReason("Death save", resolved.tags),
+      );
       setRollMode("normal");
+      const why = resolved.tags.length > 0 ? ` (${resolved.tags.join(", ")})` : "";
       // naturalD20() rather than roll.total directly (#141) -- coincidentally the same value for
       // this bare "1d20" formula, but one definition of "natural" now covers every roll, not just
       // ones with no other terms.
@@ -551,16 +575,16 @@ export function Dnd5eSheet({
       if (natural === 20) {
         setSheet((prev) => ({ ...prev, deathSaveSuccesses: 0, deathSaveFailures: 0 }));
         setHpCurrent("1");
-        setDeathSaveMessage(`Natural 20 (${roll.breakdown}) — regains 1 HP and stops rolling death saves!`);
+        setDeathSaveMessage(`Natural 20 (${roll.breakdown})${why} — regains 1 HP and stops rolling death saves!`);
       } else if (natural === 1) {
         setSheet((prev) => ({ ...prev, deathSaveFailures: Math.min(3, prev.deathSaveFailures + 2) }));
-        setDeathSaveMessage(`Natural 1 (${roll.breakdown}) — counts as two failures.`);
+        setDeathSaveMessage(`Natural 1 (${roll.breakdown})${why} — counts as two failures.`);
       } else if (natural >= 10) {
         setSheet((prev) => ({ ...prev, deathSaveSuccesses: Math.min(3, prev.deathSaveSuccesses + 1) }));
-        setDeathSaveMessage(`${roll.breakdown} — success.`);
+        setDeathSaveMessage(`${roll.breakdown}${why} — success.`);
       } else {
         setSheet((prev) => ({ ...prev, deathSaveFailures: Math.min(3, prev.deathSaveFailures + 1) }));
-        setDeathSaveMessage(`${roll.breakdown} — failure.`);
+        setDeathSaveMessage(`${roll.breakdown}${why} — failure.`);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Death save roll failed");
@@ -979,15 +1003,27 @@ export function Dnd5eSheet({
     const damage = damageOverride ?? (Number(concentrationDamage) || 0);
     const dc = concentrationSaveDC(damage);
     const bonus = abilityModifier(effectiveAbilityScore(sheet, "con")) + (sheet.saveProficiencies.includes("con") ? pb : 0);
+    const resolved = resolveD20Modifier(conditionSourceFromSheet(sheet), { kind: "save", ability: "con" }, rollMode);
     setConcentrationBusy(true);
-    try {
-      const roll = await diceRoll(character.campaignId, d20Formula(rollMode, bonus), `Concentration save (DC ${dc})`);
+    if (resolved.autoFail.length > 0) {
       setRollMode("normal");
+      breakConcentration(resolved.tags.join(", "));
+      setConcentrationBusy(false);
+      return;
+    }
+    try {
+      const roll = await diceRoll(
+        character.campaignId,
+        d20Formula(resolved.mode, bonus),
+        withRollReason(`Concentration save (DC ${dc})`, resolved.tags),
+      );
+      setRollMode("normal");
+      const why = resolved.tags.length > 0 ? ` (${resolved.tags.join(", ")})` : "";
       if (roll.total >= dc) {
         setConcentrationDamage("");
-        setConcentrationMessage(`${roll.breakdown} vs DC ${dc} — held.`);
+        setConcentrationMessage(`${roll.breakdown}${why} vs DC ${dc} — held.`);
       } else {
-        breakConcentration(`${roll.breakdown} vs DC ${dc} — failed`);
+        breakConcentration(`${roll.breakdown}${why} vs DC ${dc} — failed`);
       }
     } catch (err) {
       setConcentrationMessage(err instanceof Error ? err.message : "Roll failed");
@@ -999,8 +1035,13 @@ export function Dnd5eSheet({
   /** Current/max HP as numbers for the damage panel. Max falls back to the computed value and
    * current to full, matching what the rest of the sheet does with a blank field. */
   function hpNumbers(): { current: number; max: number } {
-    const max = hpMax !== "" ? Number(hpMax) : computeHpMax(sheet);
-    return { current: hpCurrent !== "" ? Number(hpCurrent) : max, max };
+    const storedMax = hpMax !== "" ? Number(hpMax) : computeHpMax(sheet);
+    const adjusted = adjustHpMax(storedMax, sheet.exhaustionLevel);
+    const storedCurrent = hpCurrent !== "" ? Number(hpCurrent) : storedMax;
+    // Cap the working current at the halved maximum without writing the stored maximum down.
+    // A later damage or heal persists the capped current; toggling exhaustion off does not.
+    const current = adjusted.tag ? Math.min(storedCurrent, adjusted.max) : storedCurrent;
+    return { current, max: adjusted.max };
   }
 
   /** Applies damage through applyDamage() (temp HP first, then 5e's death rules), then resolves
@@ -1063,6 +1104,7 @@ export function Dnd5eSheet({
   }
 
   function longRest() {
+    const nextExhaustion = Math.max(0, sheet.exhaustionLevel - 1);
     setSheet((prev) => {
       const bonusDice = Math.max(1, Math.floor(prev.hitDiceTotal / 2));
       return {
@@ -1088,7 +1130,7 @@ export function Dnd5eSheet({
         tempHp: 0,
       };
     });
-    if (hpMax !== "") setHpCurrent(hpMax);
+    if (hpMax !== "") setHpCurrent(String(adjustHpMax(Number(hpMax), nextExhaustion).max));
     setRestMessage(
       `Long rest: HP and spell slots restored, exhaustion -1, hit dice recovered.${
         martialPools.length > 0 ? " Martial resources restored." : ""
@@ -1121,7 +1163,7 @@ export function Dnd5eSheet({
       }));
       setHpCurrent((prevHp) => {
         const cur = prevHp === "" ? 0 : Number(prevHp);
-        const max = hpMax === "" ? null : Number(hpMax);
+        const max = hpMax === "" ? null : adjustHpMax(Number(hpMax), sheet.exhaustionLevel).max;
         const newHp = max !== null ? Math.min(max, cur + healed) : cur + healed;
         return String(newHp);
       });
@@ -1288,6 +1330,11 @@ export function Dnd5eSheet({
   }
 
   const playSheet = sheet.uiVariant !== "roll20";
+  const conditionRoll = conditionSourceFromSheet(sheet);
+  const speedAdjust = movementAdjustment(conditionRoll);
+  const storedHpMax = hpMax !== "" ? Number(hpMax) : computeHpMax(sheet);
+  const hpAdjust = adjustHpMax(Number.isFinite(storedHpMax) ? storedHpMax : 0, sheet.exhaustionLevel);
+  const tagsFor = (context: D20Context) => resolveD20Modifier(conditionRoll, context, rollMode).tags;
   // Roll20 keeps the classic martial block on screen even off the Combat tab. The default
   // layout only mounts it while Combat is open, then pulls attacks or spells up under the
   // abilities so the things you roll stay above the editors.
@@ -1483,10 +1530,11 @@ export function Dnd5eSheet({
               <span
                 className="stat-cell__value"
                 style={{ cursor: "pointer", textDecoration: "underline dotted" }}
-                title="Click to roll"
-                onClick={() => rollCheck("initiative", initiativeBonus(sheet), "Initiative")}
+                title={tagsFor({ kind: "initiative" }).join(", ") || "Click to roll"}
+                onClick={() => rollCheck("initiative", initiativeBonus(sheet), "Initiative", { kind: "initiative" })}
               >{formatModifier(initiativeBonus(sheet))}</span>
               <span className="stat-cell__label">Initiative</span>
+              <RollTags tags={tagsFor({ kind: "initiative" })} />
               {rollResults["initiative"] && (
                 <div style={{ marginTop: "0.2rem" }}>
                   <small style={{ color: "var(--text-muted)" }}>{rollResults["initiative"]}</small>
@@ -1494,18 +1542,23 @@ export function Dnd5eSheet({
               )}
             </div>
             <div className="stat-cell">
-              <span className="stat-cell__value">{effectiveSpeed(sheet)} ft.</span>
+              <span className="stat-cell__value" title={speedAdjust.tags.join(", ") || undefined}>{effectiveSpeed(sheet)} ft.</span>
               <span className="stat-cell__label">Speed</span>
+              <RollTags tags={speedAdjust.tags} />
             </div>
             <div className="stat-cell">
               <span className="stat-cell__value">{formatModifier(pb)}</span>
               <span className="stat-cell__label">Proficiency</span>
             </div>
             <div className="stat-cell">
-              <span className="stat-cell__value">
+              <span
+                className="stat-cell__value"
+                title={hpAdjust.tag ? `Stored maximum ${storedHpMax} is unchanged. ${hpAdjust.tag}` : undefined}
+              >
                 {hpNumbers().current}/{hpNumbers().max}
               </span>
               <span className="stat-cell__label">HP</span>
+              {hpAdjust.tag && <RollTags tags={[hpAdjust.tag]} />}
             </div>
           </div>
         </div>
@@ -1930,10 +1983,18 @@ export function Dnd5eSheet({
             <span
               className="tracker-pill"
               style={{ cursor: "pointer", textDecoration: "underline dotted" }}
-              title="Click to roll"
-              onClick={() => rollCheck("initiative", initiativeBonus(sheet), "Initiative")}
+              title={tagsFor({ kind: "initiative" }).join(", ") || "Click to roll"}
+              onClick={() => rollCheck("initiative", initiativeBonus(sheet), "Initiative", { kind: "initiative" })}
             >Init {formatModifier(initiativeBonus(sheet))}</span>
-            <span className="tracker-pill">Speed {effectiveSpeed(sheet)} ft.</span>
+            <span className="tracker-pill" title={speedAdjust.tags.join(", ") || undefined}>
+              Speed {effectiveSpeed(sheet)} ft.
+              {speedAdjust.tags.length > 0 && <> · {speedAdjust.tags.join(", ")}</>}
+            </span>
+            {hpAdjust.tag && (
+              <span className="tracker-pill" title={`Stored maximum ${storedHpMax} is unchanged`}>
+                {hpAdjust.tag}
+              </span>
+            )}
             {sheet.tempHp > 0 && <span className="tracker-pill tracker-pill--active">Temp {sheet.tempHp}</span>}
           </div>
           {(hpMessage || rollResults["initiative"]) && (
@@ -1960,16 +2021,14 @@ export function Dnd5eSheet({
                         <span
                           className={`r20-skill-bonus${prof ? " r20-skill-bonus--prof" : ""}`}
                           title="Click to roll"
-                          onClick={() => rollCheck(`skill-${s.id}`, bonus, `${s.name} check`)}
+                          onClick={() => rollCheck(`skill-${s.id}`, bonus, `${s.name} check`, { kind: "skill", skillId: s.id })}
                         >{formatModifier(bonus)}</span>
                         <span className={`r20-skill-name${prof ? " r20-skill-name--prof" : ""}`}>
                           {s.name}
                           {effectGranted && (
                             <small style={{ color: "var(--text-muted)" }} title="Granted by a feat/feature/invocation"> *</small>
                           )}
-                          {s.id === "stealth" && hasArmorStealthDisadvantage(sheet) && (
-                            <small style={{ color: "var(--danger)" }} title="Equipped armor imposes Stealth disadvantage"> (dis.)</small>
-                          )}
+                          <RollTags tags={tagsFor({ kind: "skill", skillId: s.id })} />
                         </span>
                       </div>
                       {rollResults[`skill-${s.id}`] && (
@@ -1993,9 +2052,10 @@ export function Dnd5eSheet({
                     <div className="r20-ability__abbr">{DND5E_ABILITY_NAMES[a]}</div>
                     <div
                       className="r20-ability__mod"
-                      title="Click to roll a check"
-                      onClick={() => rollCheck(`ability-${a}`, abilityModifier(effectiveAbilityScore(sheet, a)), `${DND5E_ABILITY_NAMES[a]} check`)}
+                      title={["Click to roll a check", ...tagsFor({ kind: "ability", ability: a })].join(". ")}
+                      onClick={() => rollCheck(`ability-${a}`, abilityModifier(effectiveAbilityScore(sheet, a)), `${DND5E_ABILITY_NAMES[a]} check`, { kind: "ability", ability: a })}
                     >{formatModifier(abilityModifier(effectiveAbilityScore(sheet, a)))}</div>
+                    <RollTags tags={tagsFor({ kind: "ability", ability: a })} />
                     <input
                       className="r20-ability__score"
                       type="number"
@@ -2013,11 +2073,12 @@ export function Dnd5eSheet({
                   <div
                     key={a}
                     className="r20-save"
-                    title={`Saving throw — click to roll; ${isSaveProficient(sheet, a) ? "proficient" : "not proficient"} (click the star on the Edit tab's classic layout to toggle)`}
-                    onClick={() => rollCheck(`save-${a}`, saveBonus(sheet, a), `${DND5E_ABILITY_NAMES[a]} saving throw`)}
+                    title={`Saving throw — click to roll; ${isSaveProficient(sheet, a) ? "proficient" : "not proficient"}. ${tagsFor({ kind: "save", ability: a }).join(", ")}`}
+                    onClick={() => rollCheck(`save-${a}`, saveBonus(sheet, a), `${DND5E_ABILITY_NAMES[a]} saving throw`, { kind: "save", ability: a })}
                   >
                     {isSaveProficient(sheet, a) && <span className="r20-save__star">★</span>}
                     {formatModifier(saveBonus(sheet, a))}
+                    <RollTags tags={tagsFor({ kind: "save", ability: a })} />
                   </div>
                 ))}
               </div>
@@ -2042,6 +2103,7 @@ export function Dnd5eSheet({
                       critThreshold={sheet.critThreshold}
                       extraCritDice={totalExtraCritDice}
                       optionalModifiers={featOptionalAttackModifiers(sheet)}
+                      conditionSource={conditionRoll}
                     />
                   )}
                   <small style={{ color: "var(--text-muted)" }}>{atk.damageDice || ""}</small>
@@ -2102,7 +2164,14 @@ export function Dnd5eSheet({
                 <dt>Armor Class</dt>
                 <dd title={acBreakdownText(sheet) ?? undefined}>{effectiveAC(sheet)}</dd>
                 <dt>Speed</dt>
-                <dd>{effectiveSpeed(sheet)} ft.{sheet.climbSpeed ? ` · climb ${sheet.climbSpeed}` : ""}{sheet.swimSpeed ? ` · swim ${sheet.swimSpeed}` : ""}{(sheet.flySpeed ?? 0) > 0 ? ` · fly ${sheet.flySpeed}` : ""}{sheet.burrowSpeed ? ` · burrow ${sheet.burrowSpeed}` : ""}</dd>
+                <dd>
+                  {effectiveSpeed(sheet)} ft.
+                  {speedAdjust.tags.length > 0 && <> · {speedAdjust.tags.join(", ")}</>}
+                  {sheet.climbSpeed ? ` · climb ${adjustedMovementSpeed(sheet.climbSpeed, conditionRoll)}` : ""}
+                  {sheet.swimSpeed ? ` · swim ${adjustedMovementSpeed(sheet.swimSpeed, conditionRoll)}` : ""}
+                  {(sheet.flySpeed ?? 0) > 0 ? ` · fly ${adjustedMovementSpeed(sheet.flySpeed ?? 0, conditionRoll)}` : ""}
+                  {sheet.burrowSpeed ? ` · burrow ${adjustedMovementSpeed(sheet.burrowSpeed, conditionRoll)}` : ""}
+                </dd>
                 <dt>Resist.</dt>
                 <dd>{effectiveDamageResistances(sheet).length > 0 ? effectiveDamageResistances(sheet).join(", ") : "—"}</dd>
               </dl>
@@ -2126,6 +2195,7 @@ export function Dnd5eSheet({
                         </label>
                       ))}
                     </div>
+                    <ConditionEffectNotes source={conditionRoll} baseHpMax={storedHpMax} />
                   </>
                 );
               })()}
@@ -2250,6 +2320,12 @@ export function Dnd5eSheet({
                     onChange={(e) => setHpMax(e.target.value)}
                   />
                 </span>
+                {hpAdjust.tag && (
+                  <span title={`Stored maximum ${storedHpMax} is unchanged`}>
+                    <strong style={{ color: "var(--danger)" }}>→ {hpAdjust.max}</strong>{" "}
+                    <RollTags tags={[hpAdjust.tag]} />
+                  </span>
+                )}
                 {sheet.tempHp > 0 && <span className="table-vitals__temp">+{sheet.tempHp} temp</span>}
               </div>
               <div
@@ -2299,9 +2375,12 @@ export function Dnd5eSheet({
                 <div className="table-vitals__death">
                   <span>Death saves {sheet.deathSaveSuccesses} / {sheet.deathSaveFailures}</span>
                   {hpCurrent === "0" && sheet.deathSaveSuccesses < 3 && sheet.deathSaveFailures < 3 && (
-                    <button type="button" onClick={rollDeathSave} disabled={deathSaveBusy}>
-                      Roll death save
-                    </button>
+                    <>
+                      <button type="button" onClick={rollDeathSave} disabled={deathSaveBusy}>
+                        Roll death save
+                      </button>
+                      <RollTags tags={tagsFor({ kind: "death" })} />
+                    </>
                   )}
                   {sheet.deathSaveSuccesses >= 3 && <strong style={{ color: "var(--success)" }}>Stabilized</strong>}
                   {sheet.deathSaveFailures >= 3 && (
@@ -2322,16 +2401,18 @@ export function Dnd5eSheet({
               <button
                 type="button"
                 className="vital"
-                title="Dexterity plus initiative bonuses — click to roll"
-                onClick={() => rollCheck("initiative", initiativeBonus(sheet), "Initiative")}
+                title={["Dexterity plus initiative bonuses — click to roll", ...tagsFor({ kind: "initiative" })].join(". ")}
+                onClick={() => rollCheck("initiative", initiativeBonus(sheet), "Initiative", { kind: "initiative" })}
               >
                 <span className="vital__value">{formatModifier(initiativeBonus(sheet))}</span>
                 <span className="vital__label">Initiative</span>
+                <RollTags tags={tagsFor({ kind: "initiative" })} />
                 {rollResults["initiative"] && <span className="vital__result">{rollResults["initiative"]}</span>}
               </button>
-              <div className="vital">
+              <div className="vital" title={speedAdjust.tags.join(", ") || undefined}>
                 <span className="vital__value">{effectiveSpeed(sheet)}</span>
                 <span className="vital__label">Speed</span>
+                <RollTags tags={speedAdjust.tags} />
               </div>
               <div className="vital">
                 <span className="vital__value">{formatModifier(pb)}</span>
@@ -2347,7 +2428,7 @@ export function Dnd5eSheet({
         {playSheet && !readOnly && (
           <div className="table-rollmode">
             <RollModeSelect value={rollMode} onChange={setRollMode} label="Next check or save:" />
-            <p className="table-hint">Tap a modifier or a skill to roll. Advantage applies to that next roll, then clears.</p>
+            <p className="table-hint">Tap a modifier or a skill to roll. That choice applies once, then clears, and cancels any opposing advantage or disadvantage from conditions.</p>
           </div>
         )}
         <section className="table-abilities" style={cardRaised}>
@@ -2360,14 +2441,16 @@ export function Dnd5eSheet({
               const manuallyChecked = sheet.saveProficiencies.includes(a);
               const effectGranted = grantedSaveAbilities.includes(a);
               const mod = abilityModifier(effectiveAbilityScore(sheet, a));
+              const checkTags = tagsFor({ kind: "ability", ability: a });
+              const saveTags = tagsFor({ kind: "save", ability: a });
               return (
                 <div key={a} className="ability-line">
                   <span className="ability-line__name">{DND5E_ABILITY_NAMES[a]}</span>
                   <button
                     type="button"
                     className="ability-line__mod"
-                    title="Click to roll an ability check"
-                    onClick={() => rollCheck(`ability-${a}`, mod, `${DND5E_ABILITY_NAMES[a]} check`)}
+                    title={["Click to roll an ability check", ...checkTags].join(". ")}
+                    onClick={() => rollCheck(`ability-${a}`, mod, `${DND5E_ABILITY_NAMES[a]} check`, { kind: "ability", ability: a })}
                   >
                     {formatModifier(mod)}
                   </button>
@@ -2399,13 +2482,29 @@ export function Dnd5eSheet({
                     <button
                       type="button"
                       className={`ability-line__savebtn${manuallyChecked || effectGranted ? " is-proficient" : ""}`}
-                      title="Click to roll a saving throw"
-                      onClick={() => rollCheck(`save-${a}`, saveBonus(sheet, a), `${DND5E_ABILITY_NAMES[a]} save`, activeEffectSaveDice(sheet))}
+                      title={["Click to roll a saving throw", ...saveTags].join(". ")}
+                      onClick={() => rollCheck(`save-${a}`, saveBonus(sheet, a), `${DND5E_ABILITY_NAMES[a]} save`, { kind: "save", ability: a }, activeEffectSaveDice(sheet))}
                     >
                       Save {formatModifier(saveBonus(sheet, a))}
                       {effectGranted && !manuallyChecked ? " *" : ""}
                     </button>
                   </span>
+                  {(checkTags.length > 0 || saveTags.length > 0) && (
+                    <span className="ability-line__result">
+                      {checkTags.length > 0 && (
+                        <span className="roll-tags-group">
+                          <span className="roll-tags-group__label">Check</span>
+                          <RollTags tags={checkTags} />
+                        </span>
+                      )}
+                      {saveTags.length > 0 && (
+                        <span className="roll-tags-group">
+                          <span className="roll-tags-group__label">Save</span>
+                          <RollTags tags={saveTags} />
+                        </span>
+                      )}
+                    </span>
+                  )}
                   {rollResults[`save-${a}`] && <small className="ability-line__result">{rollResults[`save-${a}`]}</small>}
                   {rollResults[`ability-${a}`] && <small className="ability-line__result">{rollResults[`ability-${a}`]}</small>}
                 </div>
@@ -2431,6 +2530,7 @@ export function Dnd5eSheet({
                       const effectGranted = grantedSkillIds.includes(s.id);
                       const proficient = manuallyChecked || effectGranted;
                       const bonus = skillBonus(sheet, s.id);
+                      const skillTags = tagsFor({ kind: "skill", skillId: s.id });
                       return (
                         <div key={s.id}>
                           <div className="skill-line">
@@ -2445,22 +2545,22 @@ export function Dnd5eSheet({
                             <button
                               type="button"
                               className={proficient ? "skill-line__name is-proficient" : "skill-line__name"}
-                              title="Click to roll"
-                              onClick={() => rollCheck(`skill-${s.id}`, bonus, `${s.name} check`)}
+                              title={["Click to roll", ...skillTags].join(". ")}
+                              onClick={() => rollCheck(`skill-${s.id}`, bonus, `${s.name} check`, { kind: "skill", skillId: s.id })}
                             >
                               {s.name}
                               {effectGranted && !manuallyChecked ? " *" : ""}
-                              {s.id === "stealth" && hasArmorStealthDisadvantage(sheet) ? " (disadv.)" : ""}
                             </button>
                             <button
                               type="button"
                               className={proficient ? "skill-line__bonus is-proficient" : "skill-line__bonus"}
-                              title="Click to roll"
-                              onClick={() => rollCheck(`skill-${s.id}`, bonus, `${s.name} check`)}
+                              title={["Click to roll", ...skillTags].join(". ")}
+                              onClick={() => rollCheck(`skill-${s.id}`, bonus, `${s.name} check`, { kind: "skill", skillId: s.id })}
                             >
                               {formatModifier(bonus)}
                             </button>
                           </div>
+                          <RollTags className="roll-tags--indent" tags={skillTags} />
                           {rollResults[`skill-${s.id}`] && (
                             <div className="skill-line__result">{rollResults[`skill-${s.id}`]}</div>
                           )}
@@ -2572,8 +2672,9 @@ export function Dnd5eSheet({
                   <strong
                     title="Dexterity modifier plus any feat/feature initiative bonus (e.g. Alert) — click to roll"
                     style={{ cursor: "pointer", textDecoration: "underline dotted" }}
-                    onClick={() => rollCheck("initiative", initiativeBonus(sheet), "Initiative")}
+                    onClick={() => rollCheck("initiative", initiativeBonus(sheet), "Initiative", { kind: "initiative" })}
                   >{formatModifier(initiativeBonus(sheet))}</strong>
+                  <RollTags tags={tagsFor({ kind: "initiative" })} />
                   {rollResults["initiative"] && (
                     <small style={{ color: "var(--text-muted)" }}>{rollResults["initiative"]}</small>
                   )}
@@ -2583,28 +2684,34 @@ export function Dnd5eSheet({
             <span>Speed</span>
             <span>
               <input type="number" value={sheet.speed} onChange={(e) => set("speed", Number(e.target.value) || 0)} style={numInput} />
-              {/* Only shown when an active effect actually changes it, so the common case stays
-                  the plain editable number (#174). */}
+              {/* The input stays the base speed. The arrow is the derived value after buffs,
+                  exhaustion, and conditions that set speed to 0. */}
               {effectiveSpeed(sheet) !== sheet.speed && (
-                <strong title="After active effects (e.g. Longstrider, Boots of Speed)" style={{ color: "var(--success)" }}>
+                <strong
+                  title={speedAdjust.tags.join(", ") || "After active effects (e.g. Longstrider, Boots of Speed)"}
+                  style={{ color: effectiveSpeed(sheet) < sheet.speed ? "var(--danger)" : "var(--success)" }}
+                >
                   {" "}
                   → {effectiveSpeed(sheet)}
                 </strong>
               )}
+              <RollTags tags={speedAdjust.tags} />
               {/* Movement beyond walking (#182) -- undefined means "no such speed", so only set
                   ones show at all, matching darkvisionFeet's "0 means none" convention below.
                   Fly also takes the best of any active-effect grant (Broom of Flying), since a
                   toggled item's flySpeed isn't otherwise reflected here. */}
-              {[
-                ["Climb", sheet.climbSpeed],
-                ["Swim", sheet.swimSpeed],
-                ["Fly", Math.max(sheet.flySpeed ?? 0, ...sheet.activeEffects.map((e) => e.flySpeed)) || undefined],
-                ["Burrow", sheet.burrowSpeed],
-              ]
-                .filter(([, v]) => typeof v === "number" && v > 0)
-                .map(([label, v]) => (
-                  <small key={label as string} style={{ marginLeft: "0.5rem", color: "var(--text-muted)" }}>
-                    {label} {v}
+              {(
+                [
+                  ["Climb", sheet.climbSpeed],
+                  ["Swim", sheet.swimSpeed],
+                  ["Fly", Math.max(sheet.flySpeed ?? 0, ...sheet.activeEffects.map((e) => e.flySpeed)) || undefined],
+                  ["Burrow", sheet.burrowSpeed],
+                ] as [string, number | undefined][]
+              )
+                .filter((entry): entry is [string, number] => typeof entry[1] === "number" && entry[1] > 0)
+                .map(([label, base]) => (
+                  <small key={label} style={{ marginLeft: "0.5rem", color: "var(--text-muted)" }}>
+                    {label} {adjustedMovementSpeed(base, conditionRoll)}
                   </small>
                 ))}
             </span>
@@ -2689,6 +2796,12 @@ export function Dnd5eSheet({
                 <span>
                   <input type="number" value={hpCurrent} onChange={(e) => setHpCurrent(e.target.value)} style={numInput} /> /{" "}
                   <input type="number" value={hpMax} onChange={(e) => setHpMax(e.target.value)} style={numInput} />
+                  {hpAdjust.tag && (
+                    <span title={`Stored maximum ${storedHpMax} is unchanged`}>
+                      {" "}
+                      <strong style={{ color: "var(--danger)" }}>→ {hpAdjust.max}</strong> <RollTags tags={[hpAdjust.tag]} />
+                    </span>
+                  )}
                   {sheet.tempHp > 0 && (
                     <span title="Temporary hit points -- spent before real HP, and not restored by healing" style={{ color: "var(--success)" }}>
                       {" "}
@@ -2823,6 +2936,7 @@ export function Dnd5eSheet({
               <button type="button" onClick={rollDeathSave} disabled={deathSaveBusy}>
                 Roll death save
               </button>
+              <RollTags tags={tagsFor({ kind: "death" })} />
             </div>
           )}
           {!playSheet && sheet.deathSaveSuccesses >= 3 && (
@@ -2870,6 +2984,7 @@ export function Dnd5eSheet({
               <button type="button" onClick={() => rollConcentrationSave()} disabled={concentrationBusy || concentrationDamage === ""}>
                 Roll DC {concentrationSaveDC(Number(concentrationDamage) || 0)} CON save
               </button>
+              <RollTags tags={tagsFor({ kind: "save", ability: "con" })} />
               <button type="button" onClick={() => breakConcentration("Concentration dropped")}>
                 Break
               </button>
@@ -2996,6 +3111,7 @@ export function Dnd5eSheet({
               style={{ width: "3rem" }}
             />
           </label>
+          <ConditionEffectNotes source={conditionRoll} baseHpMax={storedHpMax} />
           {character.campaignId !== null && (
             <p>
               <small>Conditions here sync to the initiative tracker while this character is in an active encounter.</small>
@@ -3101,6 +3217,7 @@ export function Dnd5eSheet({
                 critThreshold={sheet.critThreshold}
                 extraCritDice={totalExtraCritDice}
                 optionalModifiers={featOptionalAttackModifiers(sheet)}
+                conditionSource={conditionRoll}
                 onHit={() =>
                   setSheet((prev) => ({
                     ...prev,
@@ -3453,6 +3570,7 @@ export function Dnd5eSheet({
                     dice: e.damageDice,
                     type: e.damageType,
                   }))}
+                  conditionSource={conditionRoll}
                 />
               ) : (
                 srdSpell &&
@@ -3462,6 +3580,7 @@ export function Dnd5eSheet({
                     spell={srdSpell}
                     spellAttackBonus={effectiveAtkBonus}
                     campaignId={character.campaignId}
+                    conditionSource={conditionRoll}
                     ritualOnly={!preparedOrCantrip}
                     consumesSlot={consumesSlot}
                     hasSlot={hasSlot}
