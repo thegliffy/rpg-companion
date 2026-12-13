@@ -40,6 +40,7 @@ import * as customContentApi from "../api/customContent";
 import * as adminApi from "../api/admin";
 import { useAuth } from "../context/AuthContext";
 import { cardRaised } from "../styles";
+import { GrimoireImportPanel } from "../components/GrimoireImportPanel";
 
 const box: React.CSSProperties = { ...cardRaised, marginBottom: "1rem" };
 
@@ -2934,6 +2935,7 @@ export function CustomContentManager({
         )}
       </div>
 
+      <GrimoireImportPanel isAdmin={user?.role === "admin"} onImported={refresh} />
 
       <div style={box}>
         <h3>{canManageAllContent ? "All items" : "My items"}</h3>

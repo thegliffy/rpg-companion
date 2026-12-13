@@ -1,7 +1,17 @@
 import { eq, or } from "drizzle-orm";
 import { db } from "../db/client.js";
 import { customContent, users } from "../db/schema.js";
-import type { CustomContent, CustomContentType, CustomContentSystem, CustomContentStatus, AdminContentSummary } from "shared";
+import {
+  CUSTOM_CONTENT_TYPES_BY_SYSTEM,
+  customContentDataSchemaFor,
+  type CustomContent,
+  type CustomContentType,
+  type CustomContentSystem,
+  type CustomContentStatus,
+  type AdminContentSummary,
+  type ImportCustomContentResult,
+} from "shared";
+import { describeSchemaIssues } from "../lib/schemaErrors.js";
 import { removeGeneratedImage } from "../lib/portraits.js";
 
 function toCustomContent(row: typeof customContent.$inferSelect, creatorUsername: string): CustomContent {
@@ -147,4 +157,80 @@ export async function deleteCustomContent(id: number) {
   const row = getCustomContentRow(id);
   if (row?.imageFilename) removeGeneratedImage(row.imageFilename);
   await db.delete(customContent).where(eq(customContent.id, id));
+}
+
+/** Bulk create/update used by JSON pack upload and the Grimoire importer.
+ * Dedup is limited to the importer's own rows in this system: a name collision with someone
+ * else's content creates a second row rather than overwriting it. One bad row is reported and
+ * the rest of the batch continues. `autoApprove` is only for an admin caller the route has
+ * already authorized. */
+export async function importCustomContentBatch(
+  userId: number,
+  system: CustomContentSystem,
+  items: { type: CustomContentType; name: string; data?: unknown }[],
+  options?: { autoApprove?: boolean },
+): Promise<ImportCustomContentResult[]> {
+  const ownItems = listVisibleCustomContent(userId).filter(
+    (i) => i.createdByUserId === userId && i.system === system,
+  );
+
+  const results: ImportCustomContentResult[] = [];
+  for (let index = 0; index < items.length; index++) {
+    const row = items[index];
+    if (!CUSTOM_CONTENT_TYPES_BY_SYSTEM[system].includes(row.type)) {
+      results.push({
+        index,
+        name: row.name,
+        type: row.type,
+        status: "error",
+        error: `"${row.type}" is not a valid custom-content type for ${system}`,
+      });
+      continue;
+    }
+
+    const rowSchema = customContentDataSchemaFor(row.type);
+    const dataParsed = rowSchema.safeParse(row.data);
+    if (!dataParsed.success) {
+      const described = describeSchemaIssues(rowSchema, dataParsed.error.issues);
+      results.push({
+        index,
+        name: row.name,
+        type: row.type,
+        status: "error",
+        error: "Invalid data",
+        issues: dataParsed.error.issues.map((issue, n) => ({
+          path: issue.path,
+          message: described[n] ?? issue.message,
+        })),
+      });
+      continue;
+    }
+
+    const existing = ownItems.find(
+      (i) => i.type === row.type && i.name.trim().toLowerCase() === row.name.trim().toLowerCase(),
+    );
+    if (existing) {
+      await updateCustomContent(existing.id, { name: row.name.trim(), data: dataParsed.data });
+      if (options?.autoApprove) await approveCustomContent(existing.id, userId);
+      results.push({ index, name: row.name, type: row.type, status: "updated", id: existing.id });
+    } else {
+      const created = await createCustomContent(userId, row.type, system, row.name.trim(), dataParsed.data);
+      if (options?.autoApprove) await approveCustomContent(created.id, userId);
+      results.push({ index, name: row.name, type: row.type, status: "created", id: created.id });
+      ownItems.push({
+        id: created.id,
+        type: row.type,
+        system,
+        createdByUserId: userId,
+        createdByUsername: "",
+        name: row.name.trim(),
+        data: dataParsed.data,
+        status: options?.autoApprove ? "approved" : "pending",
+        approvedByUserId: options?.autoApprove ? userId : null,
+        approvedAt: options?.autoApprove ? new Date().toISOString() : null,
+        createdAt: "",
+      });
+    }
+  }
+  return results;
 }

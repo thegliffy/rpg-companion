@@ -16,6 +16,7 @@ import { encountersRouter } from "./routes/encounters.routes.js";
 import { rollsRouter } from "./routes/rolls.routes.js";
 import { adminRouter } from "./routes/admin.routes.js";
 import { customContentRouter } from "./routes/customContent.routes.js";
+import { grimoireRouter } from "./routes/grimoire.routes.js";
 import { tokensRouter } from "./routes/tokens.routes.js";
 import { sharedCharactersRouter } from "./routes/sharedCharacters.routes.js";
 import { createSocketServer } from "./sockets/index.js";
@@ -74,6 +75,7 @@ app.use("/api/encounters", encountersRouter);
 app.use("/api/rolls", rollsRouter);
 app.use("/api/admin", adminRouter);
 app.use("/api/custom-content", customContentRouter);
+app.use("/api/integrations/grimoire", grimoireRouter);
 app.use("/api/tokens", tokensRouter);
 // Deliberately NOT behind requireAuth -- see sharedCharacters.routes.ts for why this is safe.
 app.use("/api/shared/characters", sharedCharactersRouter);
