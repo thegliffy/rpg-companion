@@ -89,6 +89,25 @@ describe("Grimoire HTTP client", () => {
     );
   });
 
+  it("reports zero content packs and the book count without calling a schema", async () => {
+    const seen: string[] = [];
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = String(input);
+      seen.push(url);
+      assert.equal(new Headers(init?.headers).get("X-API-Key"), KEY);
+      assert.equal(url.includes(KEY), false);
+      if (url.includes("/api/content/packs")) return jsonResponse(200, { packs: [] });
+      if (url.includes("/api/books")) return jsonResponse(200, { total: 51, books: [] });
+      return jsonResponse(500, { detail: "should not be called" });
+    };
+    const result = await new GrimoireClient("http://grimoire.local:9481", KEY, fetchImpl).testConnection();
+    assert.equal(result.ok, true);
+    assert.equal(result.detail, "Connected — 0 content packs, 51 books");
+    assert.equal(result.bookCount, 51);
+    assert.equal(result.permissions.compendium, "skipped");
+    assert.equal(seen.some((url) => url.includes("/types")), false);
+  });
+
   it("chunks resolve requests at 200 ids", async () => {
     const calls: string[] = [];
     const fetchImpl: typeof fetch = async (input) => {

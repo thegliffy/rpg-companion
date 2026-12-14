@@ -72,5 +72,8 @@ describe("Grimoire page search", () => {
     assert.equal(textFromPage(await client.pageText(BOOK, 241)).startsWith("Fireball"), true);
     assert.match(seen[0], /\/api\/search\?q=fireball&limit=8/);
     assert.match(seen[1], new RegExp(`/api/books/${BOOK}/page/241/text`));
+    await client.search("fireball", 80, { bookId: BOOK, systemId: "dnd5e" });
+    assert.match(seen[2], new RegExp(`/api/search\\?q=fireball&limit=80&book_id=${BOOK}&system_id=dnd5e`));
+    assert.equal(seen[2].includes(key), false);
   });
 });

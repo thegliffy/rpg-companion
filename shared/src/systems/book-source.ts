@@ -90,6 +90,18 @@ const STOP = new Set([
   "its", "be", "about", "into", "at", "by", "if",
 ]);
 
+/** Words that almost never identify a book entry. Kept out of ranking, not out of the fallback query. */
+const RANK_NOISE = new Set(["work", "works", "rules", "rule", "using", "use", "please", "tell", "explain"]);
+
+/** Significant words used to score a page. Longer phrases stay in `fallbackQueries`. */
+export function queryTerms(text: string): string[] {
+  const words = safeSearchQuery(text)
+    .toLowerCase()
+    .split(" ")
+    .filter((word) => word.length > 2 && !STOP.has(word) && !RANK_NOISE.has(word));
+  return [...new Set(words)].slice(0, 6);
+}
+
 /** Search text Grimoire can run: no field prefixes, no FTS punctuation. */
 export function safeSearchQuery(query: string): string {
   return query
@@ -114,27 +126,51 @@ export function fallbackQueries(question: string): string[] {
 }
 
 export function queriesFromToolArguments(raw: unknown): string[] {
+  return planFromToolArguments(raw)?.queries ?? [];
+}
+
+const BOOK_TYPES = new Set(["", "phb", "dmg", "mm", "srd", "core"]);
+
+export interface BookQueryPlan {
+  queries: string[];
+  /** A book title the question names. Empty when the model did not name one. */
+  book: string;
+  /** Which core book to prefer. Empty when the model did not say. */
+  bookType: "" | "phb" | "dmg" | "mm" | "srd" | "core";
+}
+
+/** Tool-call or JSON plan, including an optional book title and core-book hint. */
+export function planFromToolArguments(raw: unknown): BookQueryPlan | null {
   const parsed = typeof raw === "string" ? safeJson(raw) : raw;
-  if (!parsed || typeof parsed !== "object") return [];
-  const record = parsed as { queries?: unknown; query?: unknown };
+  if (!parsed || typeof parsed !== "object") return null;
+  const record = parsed as { queries?: unknown; query?: unknown; book?: unknown; bookType?: unknown; book_type?: unknown };
   const list = Array.isArray(record.queries) ? record.queries : record.query != null ? [record.query] : [];
-  const out: string[] = [];
+  const queries: string[] = [];
   for (const item of list) {
     if (typeof item !== "string") continue;
     const query = safeSearchQuery(item);
-    if (query.length >= 2 && !out.includes(query)) out.push(query);
-    if (out.length === 2) break;
+    if (query.length >= 2 && !queries.includes(query)) queries.push(query);
+    if (queries.length === 2) break;
   }
-  return out;
+  if (queries.length === 0) return null;
+  const book = typeof record.book === "string" ? safeSearchQuery(record.book).slice(0, 120) : "";
+  const rawType = typeof record.bookType === "string" ? record.bookType : typeof record.book_type === "string" ? record.book_type : "";
+  const bookType = rawType.trim().toLowerCase();
+  return {
+    queries,
+    book,
+    bookType: BOOK_TYPES.has(bookType) ? (bookType as BookQueryPlan["bookType"]) : "",
+  };
 }
 
 export function queriesFromModelText(text: string): string[] {
+  return planFromModelText(text)?.queries ?? [];
+}
+
+export function planFromModelText(text: string): BookQueryPlan | null {
   const parsed = safeJson(extractJsonObject(text) ?? "");
-  if (parsed) {
-    const fromArgs = queriesFromToolArguments(parsed);
-    if (fromArgs.length > 0) return fromArgs;
-  }
-  return [];
+  if (!parsed) return null;
+  return planFromToolArguments(parsed);
 }
 
 function safeJson(text: string): unknown {

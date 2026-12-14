@@ -70,6 +70,8 @@ export interface GrimoireTestResult {
     catalog: "ok" | "forbidden" | "error";
     compendium: "ok" | "forbidden" | "skipped" | "error";
   };
+  /** Null when the book list could not be read. Zero is a real empty library. */
+  bookCount: number | null;
 }
 
 const RESOLVE_CHUNK = 200;
@@ -145,11 +147,17 @@ export class GrimoireClient {
     return this.get<unknown>("/api/rulesets").then(normalizeRulesets);
   }
 
-  /** Full-text page search. `q` is 2–200 characters, the range Grimoire accepts. */
-  search(query: string, limit = 8): Promise<unknown> {
+  /**
+   * Full-text page search. `q` is 2–200 characters.
+   * Grimoire accepts `book_id` and `system_id` to narrow the search, and `limit` up to 200.
+   * The route has no offset, so one request is the whole candidate page.
+   */
+  search(query: string, limit = 8, scope?: { bookId?: string; systemId?: string }): Promise<unknown> {
     const params = new URLSearchParams();
     params.set("q", query.slice(0, 200));
-    params.set("limit", String(Math.min(50, Math.max(1, limit))));
+    params.set("limit", String(Math.min(200, Math.max(1, Math.trunc(limit)))));
+    if (scope?.bookId) params.set("book_id", assertPathToken(scope.bookId, "Book"));
+    if (scope?.systemId) params.set("system_id", assertPathToken(scope.systemId, "System"));
     return this.get<unknown>(`/api/search?${params.toString()}`);
   }
 
@@ -163,7 +171,22 @@ export class GrimoireClient {
   }
 
   listBooks(): Promise<unknown> {
-    return this.get<unknown>("/api/books?limit=200&sort=title&order=asc");
+    return this.get<unknown>("/api/books?limit=200&offset=0&sort=title&order=asc");
+  }
+
+  /** `total` from `GET /api/books`, which is paginated. Falls back to counting one page. */
+  async bookCount(): Promise<number> {
+    const body = await this.get<unknown>("/api/books?limit=1&offset=0");
+    if (isRecord(body) && typeof body.total === "number" && Number.isFinite(body.total)) {
+      return Math.max(0, Math.trunc(body.total));
+    }
+    const listed = Array.isArray(body) ? body.length : isRecord(body) && Array.isArray(body.books) ? body.books.length : 0;
+    if (listed === 0) return 0;
+    const wide = await this.get<unknown>("/api/books?limit=500&offset=0");
+    if (isRecord(wide) && typeof wide.total === "number" && Number.isFinite(wide.total)) {
+      return Math.max(0, Math.trunc(wide.total));
+    }
+    return isRecord(wide) && Array.isArray(wide.books) ? wide.books.length : listed;
   }
 
   rulesetEntries(rulesetId: string, contentType?: string): Promise<GrimoireEntry[]> {
@@ -188,18 +211,21 @@ export class GrimoireClient {
         packs: [],
         schemas: [],
         permissions: { catalog, compendium: "skipped" },
+        bookCount: null,
       };
     }
 
+    const bookCount = await this.safeBookCount();
     const schemas = [...new Set(packs.map((pack) => pack.schema_id).filter(Boolean))];
     const schema = schemas.includes("dnd-5e-2014") ? "dnd-5e-2014" : schemas[0];
     if (!schema) {
       return {
         ok: true,
-        detail: "Connected. No content packs are installed, so compendium read was not checked.",
+        detail: connectedDetail(packs.length, bookCount),
         packs,
         schemas,
         permissions: { catalog: "ok", compendium: "skipped" },
+        bookCount,
       };
     }
 
@@ -214,16 +240,26 @@ export class GrimoireClient {
         packs,
         schemas,
         permissions: { catalog: "ok", compendium },
+        bookCount,
       };
     }
 
     return {
       ok: true,
-      detail: `Connected. ${packs.length} pack${packs.length === 1 ? "" : "s"} across ${schemas.length} schema${schemas.length === 1 ? "" : "s"}.`,
+      detail: connectedDetail(packs.length, bookCount),
       packs,
       schemas,
       permissions: { catalog: "ok", compendium: "ok" },
+      bookCount,
     };
+  }
+
+  private async safeBookCount(): Promise<number | null> {
+    try {
+      return await this.bookCount();
+    } catch {
+      return null;
+    }
   }
 
   private async get<T>(path: string): Promise<T> {
@@ -286,6 +322,12 @@ function entriesOf(body: unknown): GrimoireEntry[] {
   if (Array.isArray(body)) return body as GrimoireEntry[];
   if (isRecord(body) && Array.isArray(body.entries)) return body.entries as GrimoireEntry[];
   return [];
+}
+
+function connectedDetail(packs: number, books: number | null): string {
+  const packLabel = `${packs} content pack${packs === 1 ? "" : "s"}`;
+  const bookLabel = books == null ? "books unavailable" : `${books} book${books === 1 ? "" : "s"}`;
+  return `Connected — ${packLabel}, ${bookLabel}`;
 }
 
 function normalizeRulesets(body: unknown): GrimoireRuleset[] {

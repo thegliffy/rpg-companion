@@ -26,6 +26,8 @@ export * from "./srd-familiars.js";
 export * from "./srd-invocations.js";
 export * from "./custom-content.js";
 export * from "./book-source.js";
+export * from "./page-text.js";
+export * from "./page-rank.js";
 export * from "./book-import.js";
 export * from "./crit.js";
 export * from "./roll-present.js";

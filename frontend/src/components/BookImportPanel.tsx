@@ -258,6 +258,12 @@ export function BookImportPanel({ onImported }: { onImported: () => void }) {
                     {page.title}, p. {page.page}
                   </a>
                   <br />
+                  {page.hint ? (
+                    <>
+                      <span style={{ color: "var(--text-muted)" }}>{page.hint}</span>
+                      <br />
+                    </>
+                  ) : null}
                   <span style={{ whiteSpace: "pre-wrap" }}>{page.text || "(no text)"}</span>
                 </p>
               ))}

@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   draftFromModel,
   fallbackQueries,
+  preferredBookType,
   type CustomContentType,
 } from "shared";
 import { requireAuth, requireGlobalRole } from "../middleware/auth.js";
@@ -14,7 +15,8 @@ import { sourceForPages } from "../services/grimoire/pages.js";
 import { getAiSecrets } from "../services/settings.service.js";
 import { completeChat, LlmError, type LlmEndpoint } from "../services/llm/client.js";
 import { gatherPages, planBookQueries, sourcesOf, streamAnswer } from "../services/library/ask.js";
-import { listLibraryBooks, readPage, searchLibrary } from "../services/library/read.js";
+import { listLibraryBooks, searchLibrary } from "../services/library/read.js";
+import { readEntrySpan } from "../services/library/retrieve.js";
 import {
   EXTRACT_PAGE_CAP,
   EXTRACT_PAGE_CHARS,
@@ -73,7 +75,9 @@ libraryRouter.get("/search", async (req, res) => {
     return;
   }
   try {
-    const hits = await searchLibrary(configured.client, configured.baseUrl, [query], SEARCH_LIMIT);
+    const hits = await searchLibrary(configured.client, configured.baseUrl, [query], SEARCH_LIMIT, {
+      bookType: preferredBookType(query),
+    });
     res.json({ hits });
   } catch (err) {
     sendGrimoireError(res, err);
@@ -123,7 +127,12 @@ libraryRouter.post("/ask", slow, async (req, res) => {
     const plan = await planBookQueries(endpoint, question);
     const queries = plan.queries.length > 0 ? plan.queries : fallbackQueries(question);
     send({ type: "status", message: queries.length ? `Searching: ${queries.join("; ")}` : "Searching…" });
-    const pages = await gatherPages(configured.client, configured.baseUrl, queries);
+    const gathered = await gatherPages(configured.client, configured.baseUrl, question, {
+      ...plan,
+      queries,
+    });
+    if (gathered.retried) send({ type: "status", message: `Trying another search: ${gathered.queries.join("; ")}` });
+    const pages = gathered.pages;
     const sources = sourcesOf(pages);
     if (pages.length === 0) {
       send({ type: "token", text: NOT_IN_SOURCES });
@@ -171,20 +180,39 @@ libraryRouter.post("/extract", dmOrAdmin, slow, async (req, res) => {
   }
 
   try {
-    const pages: { title: string; page: number; bookId: string; url: string; text: string }[] = [];
+    const pages: { title: string; page: number; bookId: string; url: string; text: string; hint?: string }[] = [];
+    const seen = new Set<string>();
     for (const ref of refs) {
-      const text = await readPage(configured.client, ref.bookId, ref.page, EXTRACT_PAGE_CHARS);
-      pages.push({
-        title: ref.title,
-        page: ref.page,
-        bookId: ref.bookId,
-        url: sourceForPages(configured.baseUrl, ref.bookId, ref.title, [ref.page]).url,
-        text,
-      });
+      if (pages.length >= EXTRACT_PAGE_CAP) break;
+      const span = await readEntrySpan(
+        configured.client,
+        ref.bookId,
+        ref.page,
+        ref.title,
+        EXTRACT_PAGE_CHARS,
+        EXTRACT_PAGE_CAP - pages.length,
+        refs.map((item) => item.page),
+      );
+      for (const page of span) {
+        const key = `${page.bookId}:${page.page}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        pages.push({
+          title: page.title,
+          page: page.page,
+          bookId: page.bookId,
+          url: sourceForPages(configured.baseUrl, page.bookId, page.title, [page.page]).url,
+          text: page.text,
+          ...(page.hint ? { hint: page.hint } : {}),
+        });
+      }
     }
     const readable = pages.filter((page) => page.text);
     if (readable.length === 0) {
-      res.status(404).json({ error: "Those pages have no text yet. If the book was scanned, wait until Grimoire finishes OCR." });
+      const hint = pages.find((page) => page.hint)?.hint;
+      res.status(404).json({
+        error: hint ?? "Those pages have no text yet. If the book was scanned, re-run OCR in Grimoire. This app does not OCR pages.",
+      });
       return;
     }
     const completion = await completeChat(

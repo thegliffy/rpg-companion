@@ -170,11 +170,30 @@ environment variable does not fill back in. `AI_LLM_URL`, `AI_LLM_MODEL`, `AI_LL
 
 ### What the model is allowed to do
 
-Search returns at most 8 pages. A question is answered from at most 3 of those, each clipped to
-about 1,200 characters, so a small local context window can hold them. Import reads at most 3
-pages. The model is told to answer only from that text and to say "The pages I checked do not
-contain that." when it doesn't. Every claim is cited as `[1]`, and those numbers are turned into
-links to the pages that were actually fetched — the model cannot supply its own URL.
+Search asks Grimoire for up to 80 matching pages. Grimoire's `GET /api/search` takes `limit`
+(max 200) and `book_id` / `system_id`, and it has no offset, so one response is the whole
+candidate page. Those hits are re-ranked locally. A page ranks higher when the query looks like
+an entry heading (the term at the start of a line, or followed by a stat block such as
+"3rd-level evocation", "Casting Time", "Armor Class", or "Challenge") and when the query words
+sit close together. Spell lists, indexes, contents pages, and comma-heavy name lists rank lower.
+For a 5e question the Player's Handbook, Dungeon Master's Guide, Monster Manual, and SRD are
+preferred, and the query planner can name a book or one of those book types. Search returns the
+top 8 after that ranking. Each hit includes `rank.score` and `rank.reasons` so the order can be
+tuned; the server also logs those reasons for `/ask`.
+
+A question is answered from at most 3 pages. Each page is trimmed to about 1,200 characters
+around the match, not the start of the page. If an entry is cut off at the bottom, the next page
+is included inside that same budget. If the first pages are only a list or an index, or nothing
+useful came back, the app searches once more (a synonym, a singular or plural, or the core book)
+before it says "The pages I checked do not contain that." Import reads at most 3 pages. The model
+is told to answer only from that text. Every claim is cited as `[1]`, and those numbers are
+turned into links to the pages that were actually fetched — the model cannot supply its own URL.
+
+Page text is cleaned before ranking, display, and the model prompt. Runs of spaces are collapsed,
+a word hyphenated across a line break is rejoined, and a soft-wrapped line is merged. A running
+header made of wide gaps, or a lone page number at the edge of the page, is dropped. Book titles
+get the same whitespace cleanup. If a page has almost no readable text, the app says to re-run
+OCR in Grimoire. This app does not OCR pages.
 
 Import (monster, spell, magic item, or feat/class feature) returns a draft. The review form
 checks it against the custom-content schema. Unknown fields are dropped, numeric strings such as
@@ -232,6 +251,14 @@ portraits, and AI Studio images) lives in the `data/` volume and is **not** chec
 version control. Generated portraits and tokens are written to `data/studio/`. A custom
 ComfyUI workflow, if you upload one, is `data/comfy-workflow.json`. Both sit on the same
 `./data:/app/data` mount, so `docker compose up -d` keeps them.
+
+Browser logins are rows in the `sessions` table of that same `data/app.db` (created by the
+existing sessions migration). Recreating the container does not log people out. The cookie
+stays `HttpOnly` and `SameSite=Lax`, and `Secure` when `NODE_ENV` is production. A session
+lasts 7 days and the clock rolls forward on use; expired rows are deleted. The process
+checkpoints SQLite on SIGTERM, which is what Compose sends when it recreates the container.
+Changing `SESSION_SECRET` invalidates old cookies, so everyone signs in once after a secret
+change. No new migration is required for this.
 
 ## AI Studio and ComfyUI
 

@@ -19,6 +19,25 @@ function pruneExpiredSessions() {
   }
 }
 
+function expiresAtOf(sessionData: session.SessionData): number {
+  const cookie = sessionData.cookie as
+    | { expires?: Date | string | null; maxAge?: number; originalMaxAge?: number }
+    | undefined;
+  const expires = cookie?.expires;
+  if (expires instanceof Date && !Number.isNaN(expires.getTime())) return expires.getTime();
+  if (typeof expires === "string") {
+    const parsed = Date.parse(expires);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  if (typeof cookie?.maxAge === "number" && Number.isFinite(cookie.maxAge) && cookie.maxAge > 0) {
+    return Date.now() + cookie.maxAge;
+  }
+  if (typeof cookie?.originalMaxAge === "number" && Number.isFinite(cookie.originalMaxAge) && cookie.originalMaxAge > 0) {
+    return Date.now() + cookie.originalMaxAge;
+  }
+  return Date.now() + DEFAULT_MAX_AGE_MS;
+}
+
 class SqliteSessionStore extends session.Store {
   get(sid: string, callback: (err: unknown, session?: session.SessionData | null) => void) {
     try {
@@ -42,8 +61,7 @@ class SqliteSessionStore extends session.Store {
 
   set(sid: string, sessionData: session.SessionData, callback?: (err?: unknown) => void) {
     try {
-      const maxAge = sessionData.cookie?.maxAge ?? DEFAULT_MAX_AGE_MS;
-      const expiresAt = Date.now() + maxAge;
+      const expiresAt = expiresAtOf(sessionData);
       rawDb
         .prepare(
           `INSERT INTO sessions (sid, sess, expires_at) VALUES (?, ?, ?)

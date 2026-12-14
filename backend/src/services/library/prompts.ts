@@ -17,17 +17,23 @@ export function askSystemPrompt(): string {
   );
 }
 
-export function askUserPrompt(question: string, pages: { n: number; title: string; page: number; text: string }[]): string {
+export function askUserPrompt(
+  question: string,
+  pages: { n: number; title: string; page: number; text: string; hint?: string }[],
+): string {
   const body = pages
-    .map((page) => `[${page.n}] ${page.title}, p. ${page.page}\n${page.text}`)
+    .map((page) => `[${page.n}] ${page.title}, p. ${page.page}${page.hint ? `\n${page.hint}` : ""}\n${page.text}`)
     .join("\n\n");
   return `Question: ${question}\n\nPages:\n${body}`;
 }
 
 export function planSystemPrompt(): string {
   return (
-    'Reply with JSON only: {"queries":["..."]}. Give 1 or 2 short search queries, 2 to 6 words each, ' +
-    "that would find the answer in a book's full text. No field prefixes and no punctuation except apostrophes."
+    'Reply with JSON only: {"queries":["..."],"book":"","bookType":""}. ' +
+    "queries: 1 or 2 short search phrases, 2 to 6 words, with no field prefixes. " +
+    "book: a book title only when the question names one, otherwise \"\". " +
+    'bookType: "phb" for player rules, spells, classes, combat, and resting; "dmg" for DM rules and magic items; ' +
+    '"mm" for monsters; "srd" when they ask for the SRD; "core" when any core rulebook will do; otherwise "".'
   );
 }
 
@@ -58,6 +64,8 @@ export function extractSystemPrompt(type: CustomContentType): string {
   );
 }
 
-export function extractUserPrompt(pages: { title: string; page: number; text: string }[]): string {
-  return pages.map((page) => `${page.title}, p. ${page.page}\n${page.text}`).join("\n\n");
+export function extractUserPrompt(pages: { title: string; page: number; text: string; hint?: string }[]): string {
+  return pages
+    .map((page) => `${page.title}, p. ${page.page}${page.hint ? `\n${page.hint}` : ""}\n${page.text}`)
+    .join("\n\n");
 }

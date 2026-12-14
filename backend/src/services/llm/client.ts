@@ -180,11 +180,17 @@ const SEARCH_TOOL = {
   type: "function",
   function: {
     name: "search_books",
-    description: "Search the owner's books. Use 1 or 2 short keyword queries.",
+    description: "Search the owner's books. Use 1 or 2 short keyword queries. Name a book only if the question names one.",
     parameters: {
       type: "object",
       properties: {
         queries: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 2 },
+        book: { type: "string", description: "Book title if the question names one. Otherwise empty." },
+        bookType: {
+          type: "string",
+          enum: ["", "phb", "dmg", "mm", "srd", "core"],
+          description: "phb for spells, classes, combat, and resting. dmg for DM rules and magic items. mm for monsters. srd if they ask for the SRD.",
+        },
       },
       required: ["queries"],
     },

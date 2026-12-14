@@ -115,6 +115,12 @@ export function GrimoireSettingsSection() {
           {test && (
             <div style={{ fontSize: "0.85rem" }}>
               <p style={{ color: test.ok ? "var(--success, green)" : "var(--danger)" }}>{test.detail}</p>
+              {test.ok && test.packs.length === 0 && (
+                <p style={{ color: "var(--text-dim)" }}>
+                  Book search can still use the library. Content-pack import needs a pack: in Grimoire, an admin opens
+                  Content packs and then Browse, or drops a pack in <code>character-content</code> and reloads.
+                </p>
+              )}
               <p>
                 Catalog read: {test.permissions.catalog}. Compendium read: {test.permissions.compendium}.
               </p>
