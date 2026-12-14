@@ -38,12 +38,6 @@ import {
   SRD_ARMOR,
   SRD_GEAR,
   findSrdWeapon,
-  findSrdArmor,
-  findSrdGear,
-  weaponDamageText,
-  armorACFormulaText,
-  srdArmorToInventoryArmor,
-  customItemArmorPayload,
   acBreakdownText,
   armorOverlapWarning,
   conditionSourceFromSheet,
@@ -127,7 +121,6 @@ import {
   SRD_INVOCATIONS,
   eldritchBlastProfile,
   customSpellToSrdShape,
-  customItemNotesText,
   SRD_SPELL_EFFECTS,
   QUICK_CONDITIONS,
   formatDiceTerm,
@@ -161,6 +154,10 @@ import { SpellCastControl } from "./SpellCastControl";
 import { SpellRulesText } from "./SpellRulesText";
 import { EldritchBlastControl } from "./EldritchBlastControl";
 import { AttackRollControl } from "./AttackRollControl";
+import { itemPatchForName } from "./itemName";
+import { SimplifiedDnd5eSheet } from "./SimplifiedDnd5eSheet";
+import type { Dnd5eSimplifiedPlay } from "./simplifiedPlay";
+import { spendSpellSlot } from "./spellSlots";
 import { SpellPickerModal } from "./SpellPickerModal";
 import { WizardSpellbookPicker } from "./WizardSpellbookPicker";
 import { PrepareSpellsModal } from "./PrepareSpellsModal";
@@ -241,10 +238,13 @@ export function Dnd5eSheet({
   character,
   onSaved,
   readOnly = false,
+  presentation = "edit",
 }: {
   character: Character;
   onSaved: (c: Character) => void;
   readOnly?: boolean;
+  /** "edit" is the tabbed play sheet. "simplified" is the one-page paper layout that uses this same state. */
+  presentation?: "edit" | "simplified";
 }) {
   const { user } = useAuth();
   const { roll: diceRoll } = useDiceRoll();
@@ -1749,6 +1749,243 @@ export function Dnd5eSheet({
     setLevelUpClassPending(false);
     setLevelUpDie(null);
     setNewClassName("");
+  }
+
+  if (presentation === "simplified") {
+    const play: Dnd5eSimplifiedPlay = {
+      character,
+      onSaved,
+      sheet,
+      setSheet,
+      set,
+      readOnly,
+      isOwner,
+      name,
+      setName,
+      hpCurrent,
+      setHpCurrent,
+      hpMax,
+      setHpMax,
+      hpAmount,
+      setHpAmount,
+      hpWasCrit,
+      setHpWasCrit,
+      hpMessage,
+      setHpMessage,
+      hpNumbers,
+      storedHpMax,
+      takeDamage,
+      heal,
+      applyHealAmount,
+      rollMode,
+      setRollMode,
+      spendInspiration,
+      setSpendInspiration,
+      rollResults,
+      rollCheck,
+      setInspirationGranted,
+      spendInspirationToken,
+      setAbility,
+      toggleSaveProf,
+      toggleSkillProf,
+      toggleCondition,
+      deathSaveBusy,
+      deathSaveMessage,
+      rollDeathSave,
+      setStatus,
+      reactivate,
+      statusBusy,
+      concentrationDamage,
+      setConcentrationDamage,
+      concentrationMessage,
+      concentrationBusy,
+      durationNotice,
+      setDurationNotice,
+      breakConcentration,
+      rollConcentrationSave: () => void rollConcentrationSave(),
+      restDiceCount,
+      setRestDiceCount,
+      restDieSides,
+      setRestDieSides,
+      restBusy,
+      restMessage,
+      shortRest: () => void shortRest(),
+      longRest,
+      hitDiceGroups,
+      hitDiceLabel,
+      martialPools,
+      martialLines,
+      useMartialResource,
+      resetMartialResource,
+      chargeSpendAmounts,
+      setChargeSpend: (itemId, value) => setChargeSpendAmounts((prev) => ({ ...prev, [itemId]: value })),
+      totalExtraCritDice,
+      suggestedCritThreshold: suggestedCritThresholdForSheet,
+      resistancesText,
+      setResistancesText,
+      classList,
+      casterType,
+      slotsExpected,
+      pactExpected,
+      knownExpected,
+      cantripsExpected,
+      customSpells,
+      customItems,
+      customFeats,
+      customClasses,
+      customRaces,
+      customSubraces,
+      customSubclasses,
+      subclassExtraSpellIds,
+      isWizardCaster,
+      isDruid,
+      isWarlock,
+      warlockLevel,
+      showFamiliar,
+      showCompanion,
+      isChainPact,
+      hasChainMasterVoice,
+      hasThirstingBlade,
+      hasLifedrinker,
+      hasBookOfAncientSecrets,
+      knownInvocationNames,
+      chooseSubclass,
+      changePactBoon,
+      createPactWeapon,
+      addArcanumTier,
+      updateArcanum,
+      addInvocation,
+      removeFeat,
+      openSpellPicker: () => setPickerOpen(true),
+      openFeatPicker: () => setFeatPickerContext("standalone"),
+      openInvocationPicker: () => setInvocationPickerOpen(true),
+      levelUp,
+      levelUpBefore,
+      levelUpOpen,
+      setLevelUpOpen,
+      levelUpChoosing,
+      levelUpSummary,
+      levelUpSteps,
+      levelUpFanfare,
+      levelUpError,
+      levelUpBusy,
+      levelUpHitDie,
+      levelUpAverageGain,
+      levelUpClassPending,
+      levelUpPending,
+      dismissLevelUp,
+      finishLevelUp,
+      commitClassLevel,
+      resolveLevelUpHp,
+      newClassName,
+      setNewClassName,
+      asiPending,
+      asiMode,
+      setAsiMode,
+      asiChoiceA,
+      setAsiChoiceA,
+      asiChoiceB,
+      setAsiChoiceB,
+      applyAsi,
+      wizardSpellbookPending,
+      wizardLevel,
+      openWizardSpellbook: () => setWizardSpellbookPickerOpen(true),
+      invocationLevelUpPending,
+      openLevelUpInvocation: () => setInvocationPickerOpen(true),
+      pactBoonLevelUpPending,
+      featPickerContext,
+      accent: sheetUi.accent,
+      autosaveStatus,
+      autosaveError,
+      saveBlocked: conflict.blocking,
+      retrySave: () => void persist(),
+      error,
+      shareToken,
+      shareBusy,
+      shareCopied,
+      createShareLink: () => void createShareLink(),
+      revokeShareLink: () => void revokeShareLink(),
+      copyShareLink,
+      shareUrl,
+    };
+    const invocationIds = new Set(SRD_INVOCATIONS.filter((inv) => knownInvocationNames.has(inv.name)).map((inv) => inv.id));
+    return (
+      <>
+        <SimplifiedDnd5eSheet play={play} />
+        {wizardSpellbookPickerOpen && (
+          <WizardSpellbookPicker
+            title={wizardLevel <= 1 ? "Choose 6 spells for your spellbook" : "Choose 2 new spells for your spellbook"}
+            requiredCount={wizardLevel <= 1 ? 6 : 2}
+            maxLevel={maxPreparableSpellLevel("Wizard", Math.max(1, wizardLevel))}
+            excludeIds={sheet.spells.map((s) => s.srdId).filter((id): id is string => id !== undefined)}
+            onConfirm={(spells) => {
+              setSheet((prev) => ({
+                ...prev,
+                spells: [
+                  ...prev.spells,
+                  ...spells.map((s, i) => ({
+                    id: `spell-${crypto.randomUUID()}-${i}`,
+                    srdId: s.id,
+                    name: s.name,
+                    level: s.level,
+                    prepared: false,
+                    atWill: false,
+                  })),
+                ],
+              }));
+              setWizardSpellbookPending(false);
+              setWizardSpellbookPickerOpen(false);
+            }}
+            onClose={() => setWizardSpellbookPickerOpen(false)}
+          />
+        )}
+        {prepareSpellsOpen && (
+          <PrepareSpellsModal
+            sheet={sheet}
+            customSpells={customSpells}
+            extraSpellIds={subclassExtraSpellIds}
+            onConfirm={(spells) => {
+              set("spells", spells);
+              setPrepareSpellsOpen(false);
+            }}
+            onClose={() => setPrepareSpellsOpen(false)}
+          />
+        )}
+        {featPickerContext !== null && (
+          <FeatPickerModal sheet={sheet} customFeats={customFeats} onPick={addFeat} onClose={() => setFeatPickerContext(null)} />
+        )}
+        {pickerOpen && (
+          <SpellPickerModal
+            characterClass={sheet.class}
+            characterLevel={sheet.level}
+            classLevels={classList.map((entry) => ({ name: entry.name, level: entry.level }))}
+            currentSpells={sheet.spells.filter((s) => !s.id.startsWith(TOME_CANTRIP_PREFIX))}
+            customSpells={customSpells}
+            extraSpellIds={subclassExtraSpellIds}
+            onToggle={(spell, adding) => {
+              if (adding) {
+                set("spells", [
+                  ...sheet.spells,
+                  { id: `spell-${crypto.randomUUID()}`, srdId: spell.id, name: spell.name, level: spell.level, prepared: false, atWill: false },
+                ]);
+              } else {
+                set("spells", sheet.spells.filter((s) => s.id.startsWith(TOME_CANTRIP_PREFIX) || s.srdId !== spell.id));
+              }
+            }}
+            onClose={() => setPickerOpen(false)}
+          />
+        )}
+        {invocationPickerOpen && (
+          <InvocationPickerModal
+            level={sheet.level}
+            alreadyKnownIds={invocationIds}
+            onPick={addInvocation}
+            onClose={() => setInvocationPickerOpen(false)}
+          />
+        )}
+        {conflict.dialog}
+      </>
+    );
   }
 
   return (
@@ -3950,18 +4187,8 @@ export function Dnd5eSheet({
            * back to the lowest available at or above the spell's level when the requested one
            * isn't free, so a stale selection can't burn the wrong slot or silently no-op. */
           function consumeSlot(slotLevel: number) {
-            if (candidateSlots.length === 0) return;
-            const spellSlot = candidateSlots.find((s) => s.level === slotLevel && (s.pool ?? "spell") === "spell");
-            const pactSlot = candidateSlots.find((s) => s.level === slotLevel && s.pool === "pact");
-            const target = spellSlot ?? pactSlot ?? candidateSlots[0];
-            set(
-              "spellSlots",
-              sheet.spellSlots.map((s) =>
-                s.level === target.level && (s.pool ?? "spell") === (target.pool ?? "spell")
-                  ? { ...s, available: s.available - 1 }
-                  : s,
-              ),
-            );
+            const next = spendSpellSlot(sheet.spellSlots, sp.level, slotLevel);
+            if (next !== sheet.spellSlots) set("spellSlots", next);
           }
 
           return (
@@ -4254,43 +4481,7 @@ export function Dnd5eSheet({
             set("items", sheet.items.map((x, j) => (j === i ? { ...x, ...patch } : x)));
           }
           function handleNameChange(newName: string) {
-            const weapon = findSrdWeapon(newName);
-            const armor = findSrdArmor(newName);
-            const gear = findSrdGear(newName);
-            const customItem = customItems.find((ci) => ci.name.toLowerCase() === newName.trim().toLowerCase());
-            if (weapon) {
-              updateItem({ name: newName, weight: weapon.weight, notes: weaponDamageText(weapon), armor: undefined });
-            } else if (armor) {
-              updateItem({
-                name: newName,
-                weight: armor.weight,
-                notes: armorACFormulaText(armor),
-                armor: srdArmorToInventoryArmor(armor),
-              });
-            } else if (gear) {
-              updateItem({ name: newName, weight: gear.weight, armor: undefined });
-            } else if (customItem) {
-              const d = customItem.data as CustomItemData;
-              updateItem({
-                name: newName,
-                weight: d.weight,
-                value: d.value,
-                notes: customItemNotesText(customItem),
-                abilityBonuses: d.abilityBonuses,
-                abilityScoreSetTo: d.abilityScoreSetTo,
-                maxCharges: d.maxCharges,
-                chargeCost: d.chargeCost,
-                chargeRecharge: d.chargeRecharge,
-                acBonus: d.acBonus,
-                saveBonus: d.saveBonus,
-                requiresAttunement: d.requiresAttunement,
-                grantedResistances: d.grantedResistances,
-                toggledEffect: d.toggledEffect,
-                armor: d.kind === "armor" ? customItemArmorPayload(d) : undefined,
-              });
-            } else {
-              updateItem({ name: newName, armor: undefined });
-            }
+            updateItem(itemPatchForName(newName, customItems));
           }
           const hasBonuses =
             item.equipped ||
