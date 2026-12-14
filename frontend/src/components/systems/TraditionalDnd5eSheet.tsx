@@ -36,6 +36,7 @@ import {
 } from "shared";
 import { spellComponentMark, withSpellRules } from "shared/spell-rules";
 import * as charactersApi from "../../api/characters";
+import { InspirationToggle } from "./InspirationControls";
 import { useCustomContent } from "../../hooks/useCustomContent";
 import { SpellRulesText } from "./SpellRulesText";
 import "./traditional-sheet.css";
@@ -52,10 +53,14 @@ function rulesForListedSpell(spell: { srdId?: string }, customSpells: CustomCont
 export function TraditionalDnd5eSheet({
   character,
   showPrivateNotes,
+  readOnly = false,
+  onSaved,
 }: {
   character: Character;
   /** When false, omit private notes (DM viewing someone else's sheet). */
   showPrivateNotes: boolean;
+  readOnly?: boolean;
+  onSaved?: (character: Character) => void;
 }) {
   // Parsed (not just cast) so a row stored before a schema field existed still gets that field's
   // default -- the sheet's own edit view (Dnd5eSheet.tsx) already does this; a raw cast left every
@@ -63,6 +68,38 @@ export function TraditionalDnd5eSheet({
   const sheet = dnd5eSheetSchema.parse(character.sheetData ?? {});
   const { spells: customSpells } = useCustomContent();
   const [portraitOk, setPortraitOk] = useState(true);
+  const [inspirationBusy, setInspirationBusy] = useState(false);
+  const [inspirationError, setInspirationError] = useState<string | null>(null);
+  // Optimistic while the save for this exact revision is in flight. A newer character
+  // (updatedAt changed) drops the draft and shows the stored token.
+  const [inspirationDraft, setInspirationDraft] = useState<{ updatedAt: string; value: boolean } | null>(null);
+  const inspirationOn =
+    inspirationDraft && inspirationDraft.updatedAt === character.updatedAt ? inspirationDraft.value : sheet.inspiration;
+
+  async function toggleInspiration(next: boolean) {
+    if (readOnly || inspirationBusy || !onSaved) return;
+    setInspirationError(null);
+    setInspirationDraft({ updatedAt: character.updatedAt, value: next });
+    setInspirationBusy(true);
+    try {
+      const raw = character.sheetData;
+      const base = raw && typeof raw === "object" && !Array.isArray(raw) ? { ...(raw as Record<string, unknown>) } : {};
+      const updated = await charactersApi.updateCharacter(character.id, {
+        sheetData: { ...base, inspiration: next },
+        expectedUpdatedAt: character.updatedAt,
+      });
+      onSaved(updated);
+    } catch (err) {
+      setInspirationDraft(null);
+      if (err instanceof charactersApi.ApiError && err.status === 409) {
+        setInspirationError("Sheet changed elsewhere — reload the page to continue editing");
+      } else {
+        setInspirationError(err instanceof Error ? err.message : "Could not update inspiration");
+      }
+    } finally {
+      setInspirationBusy(false);
+    }
+  }
   const prof = proficiencyBonus(sheet.level);
   const ac = effectiveAC(sheet);
   const acBreakdown = acBreakdownText(sheet);
@@ -150,9 +187,20 @@ export function TraditionalDnd5eSheet({
           </div>
         </div>
 
-        <div className="ts-prof-badge">
-          <div className="ts-value">{formatModifier(prof)}</div>
-          <div className="ts-label">Proficiency bonus</div>
+        <div>
+          <div className="ts-header-badges">
+            <div className="ts-prof-badge">
+              <div className="ts-value">{formatModifier(prof)}</div>
+              <div className="ts-label">Proficiency bonus</div>
+            </div>
+            <InspirationToggle
+              variant="paper"
+              value={inspirationOn}
+              disabled={readOnly || inspirationBusy || !onSaved}
+              onChange={toggleInspiration}
+            />
+          </div>
+          {inspirationError && <p className="ts-inspiration-error no-print">{inspirationError}</p>}
         </div>
       </header>
 
