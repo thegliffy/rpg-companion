@@ -142,7 +142,17 @@ charactersRouter.patch("/:id", requireCharacterOwnerOrDM, async (req, res) => {
     character = await updateCharacter(req.characterRow!.id, patch, { expectedUpdatedAt });
   } catch (err) {
     if (err instanceof CharacterConflictError) {
-      res.status(409).json({ error: err.message });
+      // The write did not land. Hand back the row that won so the client can merge without
+      // a second read, and without asking the player to reload and lose their edits.
+      const current = getCharacter(req.characterRow!.id);
+      if (!current) {
+        res.status(404).json({ error: "Character not found" });
+        return;
+      }
+      res.status(409).json({
+        error: err.message,
+        character: redactPrivateNotesIfNotOwner(current, req.authUserId!),
+      });
       return;
     }
     throw err;

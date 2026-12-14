@@ -486,6 +486,10 @@ const dnd5eSheetObject = z.object({
   currency: currencySchema.default({}),
   conditions: z.array(z.enum(DND5E_CONDITIONS)).default([]),
   exhaustionLevel: z.number().int().min(0).max(6).default(0),
+  // DM-granted Inspiration (PHB): one token at a time. Spend it on an attack roll, ability
+  // check, or saving throw for advantage, then it clears. Sheets saved before this field
+  // existed omit it; the default keeps those characters without a token.
+  inspiration: z.boolean().default(false),
   status: z.enum(["active", "dead", "retired"]).default("active"),
   statusChangedAt: z.string().nullable().default(null),
   feats: z.array(effectEntrySchema).max(50).default([]),

@@ -107,14 +107,19 @@ export function CharacterSheetPage({
       <Suspense fallback={<p>Loading sheet…</p>}>
         {isDnd5e ? (
           viewMode === "sheet" ? (
-            <TraditionalDnd5eSheet character={character} showPrivateNotes={!!showPrivateNotes} onSaved={setCharacter} />
+            <TraditionalDnd5eSheet
+              character={character}
+              showPrivateNotes={!!showPrivateNotes}
+              readOnly={readOnly}
+              onSaved={setCharacter}
+            />
           ) : (
-            <Dnd5eSheet character={character} onSaved={setCharacter} readOnly={readOnly} />
+            <Dnd5eSheet key={character.id} character={character} onSaved={setCharacter} readOnly={readOnly} />
           )
         ) : character.system === "pf2e" ? (
-          <Pf2eSheet character={character} onSaved={setCharacter} />
+          <Pf2eSheet key={character.id} character={character} onSaved={setCharacter} />
         ) : (
-          <GenericSheet character={character} onSaved={setCharacter} />
+          <GenericSheet key={character.id} character={character} onSaved={setCharacter} />
         )}
       </Suspense>
     </div>

@@ -27,6 +27,12 @@ import type { Dnd5eAbility, Dnd5eCondition, RollMode } from "./dnd5e.js";
  * Advantage and disadvantage never stack. One source of each cancels every source of
  * the other, including the player's manual selector (PHB: "you are considered to have
  * neither"). Automatic failure ignores advantage and disadvantage.
+ *
+ * DM-granted Inspiration is not a condition. The player spends the sheet's one token
+ * on a single attack roll, ability check, or saving throw (including initiative and
+ * death saves). Pass `options.inspiration` for that roll; it is one more source of
+ * advantage and follows the same cancellation rule. The caller clears the token after
+ * the d20 is actually rolled — an automatic failure returns before Inspiration applies.
  */
 
 export interface ConditionSource {
@@ -123,13 +129,18 @@ export function withRollReason(label: string, tags: readonly string[]): string {
 
 /**
  * Resolves the d20 mode for one roll. `manual` is the player's advantage selector.
- * Any advantage plus any disadvantage — from conditions, exhaustion, armor, or that
- * selector — becomes a normal roll.
+ * Any advantage plus any disadvantage — from conditions, exhaustion, armor, Inspiration,
+ * or that selector — becomes a normal roll.
+ *
+ * `options.inspiration` spends DM-granted Inspiration on this roll (advantage). Every
+ * current d20 context qualifies: attacks, ability checks, initiative, saves, and death
+ * saves. Damage rolls are not a d20 context, so they cannot spend it.
  */
 export function resolveD20Modifier(
   source: ConditionSource,
   context: D20Context,
   manual: RollMode = "normal",
+  options?: { inspiration?: boolean },
 ): D20Modifier {
   const level = clampExhaustion(source.exhaustionLevel);
   const conditions = source.conditions;
@@ -172,6 +183,10 @@ export function resolveD20Modifier(
   if (context.kind === "save" && context.ability === "dex" && has(conditions, "restrained")) {
     push(disadvantage, "Restrained");
   }
+
+  // After the auto-fail return above, so a roll that never happens does not gain the tag.
+  // The caller clears the sheet token only once this roll is actually made.
+  if (options?.inspiration) push(advantage, "Inspiration");
 
   const hasAdvantage = advantage.length > 0 || manual === "advantage";
   const hasDisadvantage = disadvantage.length > 0 || manual === "disadvantage";

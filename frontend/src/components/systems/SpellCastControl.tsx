@@ -1,8 +1,9 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { BuffEffect, ConditionSource, SpellScaling, SrdSpell, DiceRoll, RollMode, SpellHealing } from "shared";
 import { scaledSpellDamage, naturalD20, critFormula, formatModifier, formatDiceTerm, d20Formula, resolveD20Modifier, withRollReason } from "shared";
 import { RollModeSelect } from "./RollModeSelect";
 import { RollTags } from "./RollTags";
+import { UseInspirationCheckbox } from "./InspirationControls";
 import { useDiceRoll } from "../../dice/DiceRollContext";
 
 type Phase = "idle" | "rolling" | "done";
@@ -62,6 +63,8 @@ export function SpellCastControl({
   healingAbilityMod = 0,
   onHeal,
   conditionSource,
+  inspirationAvailable = false,
+  onSpendInspiration,
 }: {
   spell: SrdSpell;
   spellAttackBonus: number | null;
@@ -119,6 +122,10 @@ export function SpellCastControl({
   onHeal?: (amount: number) => void;
   /** Active conditions and exhaustion. Spell attacks use the same modifier as weapon attacks. */
   conditionSource?: ConditionSource;
+  /** The character currently holds DM-granted Inspiration. Attack rolls can spend it. */
+  inspirationAvailable?: boolean;
+  /** Called after the spell attack d20 is rolled with Inspiration. The sheet clears the token. */
+  onSpendInspiration?: () => void;
 }) {
   const { session, setSessionActions } = useDiceRoll();
   const [phase, setPhase] = useState<Phase>("idle");
@@ -127,7 +134,21 @@ export function SpellCastControl({
   // character actually has a higher slot free (see availableSlotLevels).
   const [castLevel, setCastLevel] = useState(spell.level);
   const [rollMode, setRollMode] = useState<RollMode>("normal");
-  const attackMod = conditionSource ? resolveD20Modifier(conditionSource, { kind: "attack" }, rollMode) : null;
+  const [spendInspiration, setSpendInspiration] = useState(false);
+  useEffect(() => {
+    if (!inspirationAvailable) setSpendInspiration(false);
+  }, [inspirationAvailable]);
+  // Inspiration is spent on the caster's attack roll, not on damage or on the target's save.
+  const spending = inspirationAvailable && spendInspiration && spell.requiresAttackRoll;
+  const attackMod =
+    conditionSource || spending
+      ? resolveD20Modifier(
+          conditionSource ?? { conditions: [], exhaustionLevel: 0 },
+          { kind: "attack" },
+          rollMode,
+          { inspiration: spending },
+        )
+      : null;
   // Alignment-split damage (Spirit-Guardians-style radiant/necrotic) -- when the resolved buff
   // offers a choice, the caster picks one here before casting rather than the type being fixed.
   const [chosenDamageType, setChosenDamageType] = useState<string>(buff?.damageTypeOptions?.[0] ?? "");
@@ -200,6 +221,10 @@ export function SpellCastControl({
           scopedRollRef.current = scopedRoll;
           const formula = d20Formula(attackMod?.mode ?? rollMode, spellAttackBonus ?? 0, extraAttackDice);
           const attackRoll = await scopedRoll(formula, withRollReason(`${spell.name} attack roll`, attackMod?.tags ?? []));
+          if (spending) {
+            setSpendInspiration(false);
+            onSpendInspiration?.();
+          }
 
           if (!spell.damageDice) {
             setPhase("done");
@@ -304,6 +329,9 @@ export function SpellCastControl({
       </button>
       {" "}
       <RollModeSelect value={rollMode} onChange={setRollMode} />
+      {spell.requiresAttackRoll && inspirationAvailable && (
+        <UseInspirationCheckbox checked={spendInspiration} onChange={setSpendInspiration} />
+      )}
       {attackMod && <RollTags tags={attackMod.tags} />}
       {canUpcast && (
         <label style={{ marginLeft: "0.4rem", fontSize: "0.85rem" }}>

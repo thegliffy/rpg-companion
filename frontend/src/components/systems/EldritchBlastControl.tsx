@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ConditionSource, EldritchBlastProfile, RollMode } from "shared";
 import { naturalD20, critFormula, d20Formula, resolveD20Modifier, withRollReason } from "shared";
 import { RollModeSelect } from "./RollModeSelect";
 import { RollTags } from "./RollTags";
+import { UseInspirationCheckbox } from "./InspirationControls";
 import { useDiceRoll } from "../../dice/DiceRollContext";
 
 interface ExtraDamage {
@@ -33,6 +34,8 @@ export function EldritchBlastControl({
   extraAttackDice = [],
   extraDamage = [],
   conditionSource,
+  inspirationAvailable = false,
+  onSpendInspiration,
 }: {
   profile: EldritchBlastProfile;
   spellAttackBonus: number | null;
@@ -42,24 +45,49 @@ export function EldritchBlastControl({
   extraDamage?: ExtraDamage[];
   /** Active conditions and exhaustion. Each beam is an attack roll. */
   conditionSource?: ConditionSource;
+  /** The character currently holds DM-granted Inspiration. */
+  inspirationAvailable?: boolean;
+  /** Called after the first beam's attack roll spends Inspiration. Later beams are unchanged. */
+  onSpendInspiration?: () => void;
 }) {
   const { session } = useDiceRoll();
   const [rolling, setRolling] = useState(false);
   const [rollMode, setRollMode] = useState<RollMode>("normal");
-  const attackMod = conditionSource ? resolveD20Modifier(conditionSource, { kind: "attack" }, rollMode) : null;
+  const [spendInspiration, setSpendInspiration] = useState(false);
+  useEffect(() => {
+    if (!inspirationAvailable) setSpendInspiration(false);
+  }, [inspirationAvailable]);
+  // One token covers one attack roll. Eldritch Blast makes a roll per beam, so only the first
+  // beam gains the advantage.
+  const spending = inspirationAvailable && spendInspiration;
+  const plainMod = conditionSource ? resolveD20Modifier(conditionSource, { kind: "attack" }, rollMode) : null;
+  const inspiredMod = spending
+    ? resolveD20Modifier(
+        conditionSource ?? { conditions: [], exhaustionLevel: 0 },
+        { kind: "attack" },
+        rollMode,
+        { inspiration: true },
+      )
+    : null;
+  const attackMod = spending ? inspiredMod : plainMod;
   const [error, setError] = useState<string | null>(null);
 
   async function cast() {
     setRolling(true);
     setError(null);
     try {
-      const attackFormula = d20Formula(attackMod?.mode ?? rollMode, spellAttackBonus ?? 0, extraAttackDice);
-      const attackLabel = withRollReason("attack", attackMod?.tags ?? []);
       // Every beam's attack + damage joins one session/modal (#138) rather than popping a dialog
-      // per beam -- each beam still crits independently (#145).
+      // per beam -- each beam still crits independently (#145). Inspiration, if spent, applies
+      // only to the first beam: the token is one attack roll.
       await session(campaignId, `Eldritch Blast (${profile.beams} beam${profile.beams > 1 ? "s" : ""})`, async (roll) => {
         for (let i = 0; i < profile.beams; i++) {
-          const attack = await roll(attackFormula, `Beam ${i + 1} ${attackLabel}`);
+          const mod = i === 0 && spending ? inspiredMod : plainMod;
+          const attackFormula = d20Formula(mod?.mode ?? rollMode, spellAttackBonus ?? 0, extraAttackDice);
+          const attack = await roll(attackFormula, withRollReason(`Beam ${i + 1} attack`, mod?.tags ?? []));
+          if (i === 0 && spending) {
+            setSpendInspiration(false);
+            onSpendInspiration?.();
+          }
           const natural = naturalD20(attack.detail);
           const isCrit = natural !== null && natural >= critThreshold;
           const damageFormula = isCrit ? critFormula(profile.damageDice) : profile.damageDice;
@@ -84,6 +112,13 @@ export function EldritchBlastControl({
         Cast Eldritch Blast ({profile.beams} beam{profile.beams > 1 ? "s" : ""})
       </button>{" "}
       <RollModeSelect value={rollMode} onChange={setRollMode} />{" "}
+      {inspirationAvailable && (
+        <UseInspirationCheckbox
+          checked={spendInspiration}
+          onChange={setSpendInspiration}
+          hint="Spend Inspiration on the first beam only. That attack is made with advantage, then the token clears. Later beams roll normally."
+        />
+      )}{" "}
       {attackMod && <RollTags tags={attackMod.tags} />}{" "}
       <small style={{ color: "var(--text-muted)" }}>
         {profile.rangeFeet} ft · {profile.damageDice} force per beam

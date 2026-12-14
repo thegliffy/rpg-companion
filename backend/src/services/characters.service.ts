@@ -196,7 +196,7 @@ export async function createCharacter(
 
 export async function updateCharacter(
   id: number,
-  updates: { name?: string; hpCurrent?: number | null; hpMax?: number | null; notes?: string; backstory?: string | null; sheetData?: unknown },
+  updates: { name?: string; hpCurrent?: number | null; hpMax?: number | null; notes?: string | null; backstory?: string | null; sheetData?: unknown },
   options?: { expectedUpdatedAt?: string },
 ) {
   const dbUpdates: Record<string, unknown> = { updatedAt: new Date().toISOString() };

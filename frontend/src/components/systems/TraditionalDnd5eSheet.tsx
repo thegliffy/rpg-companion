@@ -40,6 +40,7 @@ import {
 import { spellComponentMark, withSpellRules } from "shared/spell-rules";
 import * as charactersApi from "../../api/characters";
 import { useAuth } from "../../context/AuthContext";
+import { InspirationToggle } from "./InspirationControls";
 import { useCustomContent } from "../../hooks/useCustomContent";
 import { useEncounterRoundAdvance } from "../../hooks/useEncounterRoundAdvance";
 import { SpellRulesText } from "./SpellRulesText";
@@ -57,11 +58,13 @@ function rulesForListedSpell(spell: { srdId?: string }, customSpells: CustomCont
 export function TraditionalDnd5eSheet({
   character,
   showPrivateNotes,
+  readOnly = false,
   onSaved,
 }: {
   character: Character;
   /** When false, omit private notes (DM viewing someone else's sheet). */
   showPrivateNotes: boolean;
+  readOnly?: boolean;
   onSaved?: (character: Character) => void;
 }) {
   const { user } = useAuth();
@@ -76,15 +79,23 @@ export function TraditionalDnd5eSheet({
   const updatedAtRef = useRef(character.updatedAt);
   const saveInFlight = useRef(false);
   const queuedSheet = useRef<Dnd5eSheetData | null>(null);
+  const inspirationRef = useRef(false);
+
+  // Adopt the saved character when its revision changes so an Inspiration toggle
+  // (or any other save) shows up. A duration tick keeps its own state until that save lands.
+  useEffect(() => {
+    const parsed = dnd5eSheetSchema.parse(character.sheetData ?? {});
+    sheetRef.current = parsed;
+    updatedAtRef.current = character.updatedAt;
+    setSheet(parsed);
+  }, [character.id, character.updatedAt]);
 
   useEffect(() => {
-    setSheet(dnd5eSheetSchema.parse(character.sheetData ?? {}));
-    updatedAtRef.current = character.updatedAt;
     setDurationNotice(null);
   }, [character.id]);
 
   async function persistDurations(next: Dnd5eSheetData) {
-    if (!isOwner || next.status !== "active") return;
+    if (readOnly || !isOwner || next.status !== "active") return;
     if (saveInFlight.current) {
       queuedSheet.current = next;
       return;
@@ -116,16 +127,56 @@ export function TraditionalDnd5eSheet({
       const current = sheetRef.current;
       const result = advanceEffectDurations(current.activeEffects, current.concentratingOn, rounds);
       if (!result.changed) return;
-      const next = { ...current, activeEffects: result.effects, concentratingOn: result.concentration };
+      const next = {
+        ...current,
+        activeEffects: result.effects,
+        concentratingOn: result.concentration,
+        inspiration: inspirationRef.current,
+      };
       sheetRef.current = next;
       setSheet(next);
       if (result.expired.length > 0) setDurationNotice(formatDurationEnded(result.expired));
       void persistDurations(next);
     },
-    isOwner && sheet.status === "active",
+    isOwner && !readOnly && sheet.status === "active",
   );
   const { spells: customSpells } = useCustomContent();
   const [portraitOk, setPortraitOk] = useState(true);
+  const [inspirationBusy, setInspirationBusy] = useState(false);
+  const [inspirationError, setInspirationError] = useState<string | null>(null);
+  // Optimistic while the save for this exact revision is in flight. A newer character
+  // (updatedAt changed) drops the draft and shows the stored token.
+  const [inspirationDraft, setInspirationDraft] = useState<{ updatedAt: string; value: boolean } | null>(null);
+  const inspirationOn =
+    inspirationDraft && inspirationDraft.updatedAt === character.updatedAt ? inspirationDraft.value : sheet.inspiration;
+  inspirationRef.current = inspirationOn;
+
+  async function toggleInspiration(next: boolean) {
+    if (readOnly || inspirationBusy || !onSaved) return;
+    setInspirationError(null);
+    setInspirationDraft({ updatedAt: character.updatedAt, value: next });
+    setInspirationBusy(true);
+    try {
+      // Start from the sheet on screen so a duration tick that hasn't round-tripped yet
+      // isn't replaced by the last saved payload.
+      const updated = await charactersApi.updateCharacter(character.id, {
+        sheetData: { ...sheetRef.current, inspiration: next },
+        expectedUpdatedAt: updatedAtRef.current,
+      });
+      updatedAtRef.current = updated.updatedAt;
+      sheetRef.current = dnd5eSheetSchema.parse(updated.sheetData ?? {});
+      onSaved(updated);
+    } catch (err) {
+      setInspirationDraft(null);
+      if (err instanceof charactersApi.ApiError && err.status === 409) {
+        setInspirationError("Sheet changed elsewhere — reload the page to continue editing");
+      } else {
+        setInspirationError(err instanceof Error ? err.message : "Could not update inspiration");
+      }
+    } finally {
+      setInspirationBusy(false);
+    }
+  }
   const prof = proficiencyBonus(sheet.level);
   const ac = effectiveAC(sheet);
   const acBreakdown = acBreakdownText(sheet);
@@ -213,9 +264,20 @@ export function TraditionalDnd5eSheet({
           </div>
         </div>
 
-        <div className="ts-prof-badge">
-          <div className="ts-value">{formatModifier(prof)}</div>
-          <div className="ts-label">Proficiency bonus</div>
+        <div>
+          <div className="ts-header-badges">
+            <div className="ts-prof-badge">
+              <div className="ts-value">{formatModifier(prof)}</div>
+              <div className="ts-label">Proficiency bonus</div>
+            </div>
+            <InspirationToggle
+              variant="paper"
+              value={inspirationOn}
+              disabled={readOnly || inspirationBusy || !onSaved}
+              onChange={toggleInspiration}
+            />
+          </div>
+          {inspirationError && <p className="ts-inspiration-error no-print">{inspirationError}</p>}
         </div>
       </header>
 

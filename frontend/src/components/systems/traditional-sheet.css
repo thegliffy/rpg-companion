@@ -115,11 +115,62 @@
   font-weight: 600;
 }
 
+.traditional-sheet .ts-header-badges {
+  display: flex;
+  gap: 0.4rem;
+  align-items: stretch;
+}
+
 .traditional-sheet .ts-prof-badge {
   border: 1.5px solid var(--ts-line);
   padding: 0.4rem 0.6rem;
   text-align: center;
   min-width: 4.5rem;
+}
+
+.traditional-sheet button.ts-prof-badge.ts-inspiration {
+  font: inherit;
+  font-weight: 700;
+  color: var(--ts-ink);
+  background-color: transparent;
+  border: 1.5px solid var(--ts-line);
+  border-radius: 2px;
+  box-shadow: none;
+  cursor: pointer;
+  transform: none;
+}
+
+.traditional-sheet button.ts-prof-badge.ts-inspiration:hover:not(:disabled),
+.traditional-sheet button.ts-prof-badge.ts-inspiration:active:not(:disabled) {
+  color: var(--ts-ink);
+  background-color: color-mix(in srgb, var(--ts-ink) 8%, transparent);
+  border-color: var(--ts-line);
+  transform: none;
+}
+
+.traditional-sheet button.ts-prof-badge.ts-inspiration.is-on {
+  color: var(--ts-ink);
+  background-color: color-mix(in srgb, var(--accent) 22%, transparent);
+  border-color: var(--accent);
+}
+
+.traditional-sheet button.ts-prof-badge.ts-inspiration.is-on .ts-value {
+  color: var(--accent);
+}
+
+.traditional-sheet button.ts-prof-badge.ts-inspiration .ts-label {
+  color: var(--ts-muted);
+}
+
+.traditional-sheet button.ts-prof-badge.ts-inspiration:disabled {
+  cursor: default;
+  opacity: 0.85;
+}
+
+.traditional-sheet .ts-inspiration-error {
+  margin: 0.25rem 0 0;
+  font-size: 0.7rem;
+  color: #8a1c1c;
 }
 
 .traditional-sheet .ts-prof-badge .ts-value {
