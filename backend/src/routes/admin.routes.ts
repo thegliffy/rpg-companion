@@ -2,6 +2,9 @@ import { Router } from "express";
 import { updateUserRoleSchema, resetUserPasswordSchema, reassignCharacterOwnerSchema, aiSettingsSchema } from "shared";
 import { getAiSecrets, getPublicAiSettings, setAiSettings } from "../services/settings.service.js";
 import { listModels, LlmError, type LlmEndpoint } from "../services/llm/client.js";
+import { testComfy } from "../services/comfy/client.js";
+import { activeWorkflow, clearCustomWorkflow, comfyConnection, writeCustomWorkflow } from "../services/comfy/runtime.js";
+import { bindingErrors, parseApiWorkflow, parseWorkflowBinding, summarizeWorkflow, DEFAULT_WORKFLOW_BINDING } from "shared";
 import { requireAuth, requireAdmin } from "../middleware/auth.js";
 import {
   listUsers,
@@ -213,22 +216,57 @@ adminRouter.get("/settings/ai/test", async (_req, res) => {
     out.llm = { ok: false, detail: err instanceof LlmError ? err.message : err instanceof Error ? err.message : "unreachable" };
   }
 
-  try {
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 10_000);
-    const r = await fetch(`${settings.comfyUrl}/object_info/CheckpointLoaderSimple`, { signal: ctrl.signal });
-    clearTimeout(t);
-    if (r.ok) {
-      const data = (await r.json()) as Record<string, { input?: { required?: Record<string, [string[]]> } }>;
-      const names = data.CheckpointLoaderSimple?.input?.required?.ckpt_name?.[0] ?? [];
-      const found = names.includes(settings.comfyCheckpoint);
-      out.comfy = { ok: found, detail: found ? `checkpoint present (${settings.comfyCheckpoint})` : `reachable, but checkpoint missing. Available: ${names.join(", ") || "none"}` };
-    } else {
-      out.comfy = { ok: false, detail: `HTTP ${r.status}` };
-    }
-  } catch (err) {
-    out.comfy = { ok: false, detail: err instanceof Error ? err.message : "unreachable" };
+  if (!settings.comfyUrl.trim()) {
+    out.comfy = { ok: false, detail: "not configured" };
+  } else {
+    const connection = comfyConnection();
+    const result = connection
+      ? await testComfy(connection)
+      : { ok: false, detail: "not configured", checkpoints: [] as string[] };
+    out.comfy = { ok: result.ok, detail: result.detail };
   }
 
   res.json(out);
+});
+
+adminRouter.get("/settings/ai/comfy/checkpoints", async (_req, res) => {
+  const connection = comfyConnection();
+  if (!connection) {
+    res.status(503).json({ error: "ComfyUI is not configured." });
+    return;
+  }
+  try {
+    const { listCheckpoints } = await import("../services/comfy/client.js");
+    const checkpoints = await listCheckpoints(connection);
+    res.json({ checkpoints });
+  } catch (err) {
+    res.status(502).json({ error: err instanceof Error ? err.message : "ComfyUI is unreachable." });
+  }
+});
+
+adminRouter.get("/settings/ai/comfy/workflow", (_req, res) => {
+  const workflow = activeWorkflow();
+  res.json({ source: workflow.source, binding: workflow.binding, nodes: summarizeWorkflow(workflow.graph) });
+});
+
+adminRouter.put("/settings/ai/comfy/workflow", (req, res) => {
+  if (req.body?.reset === true) {
+    clearCustomWorkflow();
+    const workflow = activeWorkflow();
+    res.json({ source: workflow.source, binding: workflow.binding, nodes: summarizeWorkflow(workflow.graph) });
+    return;
+  }
+  const parsed = parseApiWorkflow(req.body?.workflow ?? req.body?.prompt);
+  if ("error" in parsed) {
+    res.status(400).json({ error: parsed.error });
+    return;
+  }
+  const binding = parseWorkflowBinding(req.body?.binding ?? req.body?.workflow?.binding) ?? DEFAULT_WORKFLOW_BINDING;
+  const errors = bindingErrors(parsed.graph, binding);
+  if (errors.length > 0) {
+    res.status(400).json({ error: errors[0], errors });
+    return;
+  }
+  writeCustomWorkflow(parsed.graph, binding);
+  res.json({ source: "custom", binding, nodes: summarizeWorkflow(parsed.graph) });
 });

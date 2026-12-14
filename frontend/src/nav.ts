@@ -8,7 +8,8 @@ export type View =
   | { name: "bestiary"; monsterId?: string }
   | { name: "arena" }
   /** Home's Settings tab, reachable directly from the header. */
-  | { name: "settings" };
+  | { name: "settings" }
+  | { name: "studio"; tab?: "characters" | "npcs" | "images" | "history" };
 
 /** Hash routes so reload and the browser Back button return to the same screen.
  * Public share links stay on `/c/:token` and never come through here. */
@@ -32,6 +33,8 @@ export function toHash(view: View): string {
       return `#/character/${view.characterId}`;
     case "create-character":
       return view.campaignId != null ? `#/new/${view.campaignId}` : "#/new";
+    case "studio":
+      return view.tab && view.tab !== "characters" ? `#/studio/${view.tab}` : "#/studio";
   }
 }
 
@@ -62,6 +65,10 @@ export function parseHash(hash: string): View {
         : { name: "home" };
     case "new":
       return { name: "create-character", campaignId: num, back: { name: "home" } };
+    case "studio": {
+      const tab = id === "npcs" || id === "images" || id === "history" || id === "characters" ? id : "characters";
+      return { name: "studio", tab };
+    }
     default:
       return { name: "home" };
   }

@@ -5,20 +5,19 @@
 //
 // Design notes:
 // - Generation is synchronous request/response from the caller's perspective (the frontend
-//   shows a spinner); the Comfy path polls /history until the job finishes.
-// - The Comfy graph is built in code (not loaded from a saved workflow file) so the backend
-//   has no dependency on files outside the container. Only core nodes are used.
+//   shows a spinner). ComfyUI runs through the shared server client, including a custom workflow.
+import { DEFAULT_NEGATIVE_PROMPT } from "shared";
 import { getCharacterRow } from "./characters.service.js";
-import { getAiSettings, getAiSecrets } from "./settings.service.js";
+import { getAiSecrets } from "./settings.service.js";
 import { completeChat, LlmError } from "./llm/client.js";
+import { ComfyUnavailable, generateComfyImage } from "./comfy/client.js";
+import { comfyConnection } from "./comfy/runtime.js";
 import { savePortrait } from "../lib/portraits.js";
 
 // Backends are resolved per-call through the settings service (admin Settings page), with env
 // vars as the never-saved fallback.
 
 const LLM_TIMEOUT_MS = 180_000;
-const COMFY_TIMEOUT_MS = 600_000;
-const POLL_INTERVAL_MS = 3_000;
 
 export class AiUnavailableError extends Error {
   status: number;
@@ -159,93 +158,28 @@ export function buildPortraitPrompt(facts: CharacterFacts, instructions?: string
   return parts;
 }
 
-const NEGATIVE_PROMPT =
-  "ugly, blurry, low quality, deformed, extra fingers, watermark, text, signature, cropped";
-
-interface ComfyNode {
-  class_type: string;
-  inputs: Record<string, unknown>;
-}
-
-/** Minimal core-node SDXL txt2img graph: checkpoint -> CLIP pair -> KSampler -> VAE -> Save. */
-function buildComfyGraph(prompt: string, seed: number, checkpoint: string): Record<string, ComfyNode> {
-  return {
-    "3": {
-      class_type: "KSampler",
-      inputs: {
-        seed,
-        steps: 30,
-        cfg: 6.0,
-        sampler_name: "dpmpp_2m",
-        scheduler: "karras",
-        denoise: 1.0,
-        model: ["4", 0],
-        positive: ["6", 0],
-        negative: ["7", 0],
-        latent_image: ["5", 0],
-      },
-    },
-    "4": { class_type: "CheckpointLoaderSimple", inputs: { ckpt_name: checkpoint } },
-    // Portrait aspect (matches the sheet's portrait box better than a square).
-    "5": { class_type: "EmptyLatentImage", inputs: { width: 896, height: 1152, batch_size: 1 } },
-    "6": { class_type: "CLIPTextEncode", inputs: { text: prompt, clip: ["4", 1] } },
-    "7": { class_type: "CLIPTextEncode", inputs: { text: NEGATIVE_PROMPT, clip: ["4", 1] } },
-    "8": { class_type: "VAEDecode", inputs: { samples: ["3", 0], vae: ["4", 2] } },
-    "9": { class_type: "SaveImage", inputs: { filename_prefix: "rpgcompanion", images: ["8", 0] } },
-  };
-}
-
-async function comfyFetch(path: string, init?: RequestInit): Promise<Response> {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), COMFY_TIMEOUT_MS);
-  try {
-    return await fetch(`${getAiSettings().comfyUrl}${path}`, { ...init, signal: ctrl.signal });
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /** Queue a txt2img job on ComfyUI and wait for the output image bytes. */
 export async function generateImage(prompt: string, seed?: number): Promise<Buffer> {
-  const graph = buildComfyGraph(prompt, seed ?? Math.floor(Math.random() * 2 ** 52), getAiSettings().comfyCheckpoint);
-  const queueRes = await comfyFetch("/prompt", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ prompt: graph }),
-  });
-  if (!queueRes.ok) {
-    const body = await queueRes.text().catch(() => "");
-    throw new AiUnavailableError(`ComfyUI rejected the job (${queueRes.status}): ${body.slice(0, 300)}`, 502);
+  const connection = comfyConnection();
+  if (!connection) throw new AiUnavailableError("ComfyUI is not configured", 503);
+  if (!connection.checkpoint) throw new AiUnavailableError("ComfyUI has no checkpoint selected", 503);
+  try {
+    return await generateComfyImage({
+      connection,
+      values: {
+        positive: prompt,
+        negative: DEFAULT_NEGATIVE_PROMPT,
+        seed: seed ?? Math.floor(Math.random() * 2 ** 52),
+        width: 896,
+        height: 1152,
+        steps: 30,
+        checkpoint: connection.checkpoint,
+      },
+    });
+  } catch (err) {
+    if (err instanceof ComfyUnavailable) throw new AiUnavailableError(err.message, err.status);
+    throw new AiUnavailableError("ComfyUI is unreachable", 503);
   }
-  const { prompt_id: promptId } = (await queueRes.json()) as { prompt_id: string };
-
-  const deadline = Date.now() + COMFY_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
-    const histRes = await comfyFetch(`/history/${promptId}`);
-    if (!histRes.ok) continue;
-    const hist = (await histRes.json()) as Record<
-      string,
-      { status?: { status_str?: string }; outputs?: Record<string, unknown> }
-    >;
-    const entry = hist[promptId];
-    if (!entry) continue; // still queued/running
-    const status = entry.status?.status_str;
-    if (status === "error" || status === "execution_error") {
-      throw new AiUnavailableError("ComfyUI failed to generate the image", 502);
-    }
-    // Comfy history shape: outputs is { [nodeId]: { images: [{filename, subfolder, type}] } }.
-    const image = Object.values(entry.outputs ?? {})
-      .flatMap((o) => (o as { images?: { filename?: string; subfolder?: string; type?: string }[] }).images ?? [])
-      .find((o) => o.filename);
-    if (!image?.filename) continue;
-    const viewRes = await comfyFetch(
-      `/view?filename=${encodeURIComponent(image.filename)}&subfolder=${encodeURIComponent(image.subfolder ?? "")}&type=${encodeURIComponent(image.type ?? "output")}`,
-    );
-    if (!viewRes.ok) throw new AiUnavailableError("ComfyUI image fetch failed", 502);
-    return Buffer.from(await viewRes.arrayBuffer());
-  }
-  throw new AiUnavailableError("ComfyUI generation timed out", 504);
 }
 
 /** Generate a portrait and save it as the character's portrait (same storage path as uploads). */
@@ -269,8 +203,10 @@ export interface NpcProse {
   role: string;
   appearance: string;
   personality: string;
+  voice: string;
   motivation: string;
   secret: string;
+  hooks: string;
 }
 
 function extractJson(text: string): unknown {
@@ -288,7 +224,8 @@ export async function generateNpc(
 ): Promise<NpcProse> {
   const system =
     "You are a tabletop RPG NPC generator. Respond with ONLY a JSON object with exactly these " +
-    "string keys: name, role, appearance, personality, motivation, secret. Invent vivid, " +
+    "string keys: name, role, appearance, personality, voice, motivation, secret, hooks. voice covers " +
+    "voice and mannerisms. hooks are ways the party might meet them. Invent vivid, " +
     "specific, playable details; keep each field under 60 words; appearance must be a concrete " +
     "visual description usable as an art prompt. If a field is already provided in the request, " +
     "keep it unchanged. No markdown fences, no commentary.";
@@ -307,8 +244,10 @@ export async function generateNpc(
     role: str("role"),
     appearance: str("appearance"),
     personality: str("personality"),
+    voice: str("voice"),
     motivation: str("motivation"),
     secret: str("secret"),
+    hooks: str("hooks"),
   };
 }
 

@@ -13,6 +13,10 @@ export function AiSettingsSection() {
   const [basicPassword, setBasicPassword] = useState("");
   const [comfyUrl, setComfyUrl] = useState("");
   const [comfyCheckpoint, setComfyCheckpoint] = useState("");
+  const [comfyKey, setComfyKey] = useState("");
+  const [comfyUser, setComfyUser] = useState("");
+  const [comfyPassword, setComfyPassword] = useState("");
+  const [checkpoints, setCheckpoints] = useState<string[]>([]);
   const [models, setModels] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -30,6 +34,7 @@ export function AiSettingsSection() {
         setBasicUser(next.llmBasicUser);
         setComfyUrl(next.comfyUrl);
         setComfyCheckpoint(next.comfyCheckpoint);
+        setComfyUser(next.comfyBasicUser);
       })
       .catch((err) => setMessage(err instanceof Error ? err.message : "Failed to load AI settings"));
   }, []);
@@ -43,7 +48,7 @@ export function AiSettingsSection() {
     };
   }
 
-  async function save(clear: { key?: boolean; password?: boolean } = {}) {
+  async function save(clear: { key?: boolean; password?: boolean; comfyKey?: boolean; comfyPassword?: boolean } = {}) {
     setSaving(true);
     setMessage(null);
     try {
@@ -53,6 +58,11 @@ export function AiSettingsSection() {
         llmBasicUser: basicUser,
         comfyUrl,
         comfyCheckpoint,
+        comfyBasicUser: comfyUser,
+        ...(comfyKey.trim() ? { comfyApiKey: comfyKey.trim() } : {}),
+        ...(comfyPassword ? { comfyBasicPassword: comfyPassword } : {}),
+        ...(clear.comfyKey ? { clearComfyApiKey: true } : {}),
+        ...(clear.comfyPassword ? { clearComfyBasicPassword: true } : {}),
         ...(apiKey.trim() ? { llmApiKey: apiKey.trim() } : {}),
         ...(basicPassword ? { llmBasicPassword: basicPassword } : {}),
         ...(clear.key ? { clearLlmApiKey: true } : {}),
@@ -64,8 +74,11 @@ export function AiSettingsSection() {
       setBasicUser(next.llmBasicUser);
       setComfyUrl(next.comfyUrl);
       setComfyCheckpoint(next.comfyCheckpoint);
+      setComfyUser(next.comfyBasicUser);
       setApiKey("");
       setBasicPassword("");
+      setComfyKey("");
+      setComfyPassword("");
       setMessage(clear.key || clear.password ? "Saved. The secret was removed." : "Saved.");
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "Save failed");
@@ -156,7 +169,68 @@ export function AiSettingsSection() {
       <label style={labelStyle} htmlFor="comfy-ckpt">
         ComfyUI checkpoint
       </label>
-      <input id="comfy-ckpt" style={inputStyle} value={comfyCheckpoint} onChange={(event) => setComfyCheckpoint(event.target.value)} />
+      <input id="comfy-ckpt" style={inputStyle} list="comfy-checkpoints" value={comfyCheckpoint} onChange={(event) => setComfyCheckpoint(event.target.value)} />
+      <datalist id="comfy-checkpoints">
+        {checkpoints.map((name) => (
+          <option key={name} value={name} />
+        ))}
+      </datalist>
+      <p>
+        <button
+          type="button"
+          onClick={async () => {
+            setMessage(null);
+            try {
+              const data = await fetch("/api/admin/settings/ai/comfy/checkpoints").then(async (res) => {
+                if (!res.ok) throw new Error((await res.json()).error ?? "Could not list checkpoints");
+                return res.json();
+              });
+              setCheckpoints(data.checkpoints ?? []);
+              setMessage(data.checkpoints?.length ? `Found ${data.checkpoints.length} checkpoints.` : "ComfyUI answered, but no checkpoints were listed.");
+            } catch (err) {
+              setMessage(err instanceof Error ? err.message : "Could not list checkpoints");
+            }
+          }}
+        >
+          Load checkpoints
+        </button>
+      </p>
+      <label style={labelStyle} htmlFor="comfy-key">
+        ComfyUI API key {settings.comfyApiKeySet ? `(saved ${settings.comfyApiKeyMasked}; leave blank to keep it)` : "(optional)"}
+      </label>
+      <input id="comfy-key" style={inputStyle} type="password" autoComplete="off" value={comfyKey} onChange={(event) => setComfyKey(event.target.value)} />
+      <label style={labelStyle} htmlFor="comfy-user">ComfyUI basic auth username (optional)</label>
+      <input id="comfy-user" style={inputStyle} value={comfyUser} onChange={(event) => setComfyUser(event.target.value)} autoComplete="off" />
+      <label style={labelStyle} htmlFor="comfy-pass">
+        ComfyUI basic auth password {settings.comfyBasicPasswordSet ? `(saved ${settings.comfyBasicPasswordMasked})` : "(optional)"}
+      </label>
+      <input id="comfy-pass" style={inputStyle} type="password" autoComplete="off" value={comfyPassword} onChange={(event) => setComfyPassword(event.target.value)} />
+      <label style={labelStyle} htmlFor="comfy-workflow">
+        Custom workflow JSON (ComfyUI API format). Map nodes after upload from the file's node ids, or reset to the built-in graph.
+      </label>
+      <input
+        id="comfy-workflow"
+        type="file"
+        accept="application/json"
+        onChange={async (event) => {
+          const file = event.target.files?.[0];
+          if (!file) return;
+          setMessage(null);
+          try {
+            const workflow = JSON.parse(await file.text());
+            const res = await fetch("/api/admin/settings/ai/comfy/workflow", {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ workflow }),
+            });
+            const body = await res.json();
+            if (!res.ok) throw new Error(body.error ?? "Could not save the workflow");
+            setMessage(`Workflow saved (${body.nodes?.length ?? 0} nodes).`);
+          } catch (err) {
+            setMessage(err instanceof Error ? err.message : "Could not read the workflow");
+          }
+        }}
+      />
 
       <p style={{ marginTop: "0.75rem" }}>
         <button type="button" disabled={saving} onClick={() => save()}>

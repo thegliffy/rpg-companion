@@ -2203,3 +2203,95 @@ button.auth-switch:focus-visible {
     animation: none;
   }
 }
+
+.studio {
+  display: grid;
+  gap: 1rem;
+}
+
+.studio__hero h1 {
+  font-family: var(--font-display);
+  font-size: clamp(2.2rem, 4vw, 3.4rem);
+  margin: 0.15rem 0;
+}
+
+.studio__kicker {
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin: 0;
+  font-size: 0.78rem;
+}
+
+.studio__tabs,
+.studio__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: end;
+}
+
+.studio__panel,
+.studio__review,
+.studio__card {
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  padding: 1rem;
+  background: var(--surface);
+}
+
+.studio__panel textarea,
+.studio__review textarea,
+.studio__panel input,
+.studio__review input,
+.studio__panel select,
+.studio__review select {
+  width: 100%;
+}
+
+.studio__error { color: var(--danger); }
+.studio__hint { color: var(--text-dim); }
+
+.studio__stream {
+  white-space: pre-wrap;
+  max-height: 16rem;
+  overflow: auto;
+  background: var(--surface-sunken);
+  padding: 0.75rem;
+}
+
+.studio__gallery,
+.studio__cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.studio__shot {
+  width: 160px;
+  padding: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface-sunken);
+}
+
+.studio__shot img {
+  width: 160px;
+  height: 200px;
+  object-fit: cover;
+  display: block;
+}
+
+.studio__shot--picked {
+  outline: 3px solid var(--accent);
+}
+
+.studio__card {
+  flex: 1 1 220px;
+}
+
+.studio__history {
+  display: grid;
+  gap: 0.4rem;
+}

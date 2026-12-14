@@ -228,7 +228,39 @@ docker compose up -d       # recreate the container
 ```
 
 Migrations run automatically on container start. Persistent data (SQLite DB, uploaded
-portraits) lives in the `data/` volume and is **not** checked into version control.
+portraits, and AI Studio images) lives in the `data/` volume and is **not** checked into
+version control. Generated portraits and tokens are written to `data/studio/`. A custom
+ComfyUI workflow, if you upload one, is `data/comfy-workflow.json`. Both sit on the same
+`./data:/app/data` mount, so `docker compose up -d` keeps them.
+
+## AI Studio and ComfyUI
+
+AI Studio is in the header. It drafts 5e characters and NPCs with your local OpenAI-compatible
+model (Open WebUI or Ollama) and, separately, portraits with a self-hosted ComfyUI. Text
+generation works with only the language model set. Image generation works with only ComfyUI
+set. Clear a base URL and save to turn that backend off.
+
+The language model settings (base URL, API key, optional HTTP basic auth, model list) are the
+same ones book search uses. When basic auth and an API key are both set, basic auth stays on
+`Authorization` and the key is sent as `X-LLM-Authorization`. ComfyUI uses that same header
+split, and can also take extra headers from the admin form. Secrets stay on the server.
+
+ComfyUI's default port is 8188. The app ships a text-to-image workflow in API format
+(checkpoint, positive prompt, negative prompt, seed, width, height, steps). To use your own
+graph, in ComfyUI choose **Save (API Format)** and upload that JSON in Admin. The built-in
+mapping is:
+
+| Placeholder | Node | Input |
+|---|---|---|
+| positive prompt | 6 | text |
+| negative prompt | 7 | text |
+| seed and steps | 3 | seed, steps |
+| width and height | 5 | width, height |
+| checkpoint | 4 | ckpt_name |
+
+If your graph uses different node ids, the upload is rejected until those inputs exist. Point
+the checkpoint at a name **Load checkpoints** lists from ComfyUI's `/object_info`. The browser
+never talks to ComfyUI; the server calls `/prompt`, `/history/{id}`, `/view`, `/queue`, and `/ws`.
 
 ## Licensing & attribution
 

@@ -90,6 +90,12 @@ export interface AiSettings {
   llmBasicPasswordMasked: string;
   comfyUrl: string;
   comfyCheckpoint: string;
+  comfyApiKeySet: boolean;
+  comfyApiKeyMasked: string;
+  comfyBasicUser: string;
+  comfyBasicPasswordSet: boolean;
+  comfyBasicPasswordMasked: string;
+  comfyExtraHeaderKeys: string[];
 }
 
 export interface AiSettingsUpdate {
@@ -102,6 +108,12 @@ export interface AiSettingsUpdate {
   clearLlmBasicPassword?: boolean;
   comfyUrl?: string;
   comfyCheckpoint?: string;
+  comfyApiKey?: string;
+  clearComfyApiKey?: boolean;
+  comfyBasicUser?: string;
+  comfyBasicPassword?: string;
+  clearComfyBasicPassword?: boolean;
+  comfyExtraHeaders?: Record<string, string>;
 }
 
 export interface AiTestResult {

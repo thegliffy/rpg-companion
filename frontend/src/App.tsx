@@ -10,6 +10,7 @@ import { CustomContentManager } from "./pages/CustomContentManager";
 import { BestiaryPage } from "./pages/BestiaryPage";
 import { ArenaPage } from "./pages/ArenaPage";
 import { SharedCharacterPage } from "./pages/SharedCharacterPage";
+import { AiStudioPage } from "./pages/AiStudioPage";
 import { BrandLockup } from "./components/BrandMark";
 import { historyMark, parseHash, toHash, type View } from "./nav";
 
@@ -99,6 +100,9 @@ function App() {
           </button>
           <button className={`btn${shown.name === "arena" ? " btn--active" : ""}`} onClick={() => openView({ name: "arena" })}>
             Arena
+          </button>
+          <button className={`btn${shown.name === "studio" ? " btn--active" : ""}`} onClick={() => openView({ name: "studio" })}>
+            AI Studio
           </button>
           {(user.role === "dm" || user.role === "admin") && (
             <button
@@ -208,6 +212,13 @@ function App() {
           <BestiaryPage initialMonsterId={shown.monsterId} onBack={() => retreat({ name: "home" })} />
         )}
         {shown.name === "arena" && <ArenaPage onBack={() => retreat({ name: "home" })} />}
+        {shown.name === "studio" && (
+          <AiStudioPage
+            tab={shown.tab ?? "characters"}
+            onTab={(tab) => openView({ name: "studio", tab })}
+            onOpenCharacter={(characterId) => openView({ name: "character", characterId, back: { name: "studio", tab: shown.tab } })}
+          />
+        )}
       </main>
 
       <footer className="no-print app-footer">

@@ -567,6 +567,31 @@ campaignsRouter.post("/npcs/:id/generate", requireDmForNpc, npcAiLimit, async (r
   }
 });
 
+campaignsRouter.post("/npcs/:id/initiative", requireDmForNpc, async (req, res) => {
+  const row = req.npcRow!;
+  let block: { hp?: number; abilities?: { dex?: number } } | null = null;
+  if (row.statBlock) {
+    try {
+      block = JSON.parse(row.statBlock) as { hp?: number; abilities?: { dex?: number } };
+    } catch {
+      block = null;
+    }
+  }
+  if (!block || typeof block.hp !== "number") {
+    res.status(400).json({ error: "This NPC has no stat block to send to initiative." });
+    return;
+  }
+  const campaignId = row.campaignId;
+  let active = getActiveEncounterForCampaign(campaignId);
+  if (!active) active = await startEncounter(campaignId, row.name);
+  const { encounter, rolls } = await spawnMonstersIntoEncounter(active.id, req.authUserId!, [
+    { name: row.name, hp: block.hp, dex: block.abilities?.dex ?? 10 },
+  ]);
+  for (const roll of rolls) emitToCampaign(campaignId, "roll:created", roll);
+  emitToCampaign(campaignId, "initiative:updated", encounter);
+  res.status(201).json({ encounter });
+});
+
 campaignsRouter.post("/npcs/:id/generate-art", requireDmForNpc, npcAiLimit, async (req, res) => {
   const parsed = generateNpcSchema.safeParse(req.body ?? {});
   if (!parsed.success) {

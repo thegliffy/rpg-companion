@@ -89,6 +89,20 @@ export function NpcSection({ campaignId }: { campaignId: number }) {
             <span style={{ flex: 1 }} />
             <button onClick={() => generate(npc.id, "prose")} disabled={busyId !== null} title="Fill the prose fields with the AI">{busyId === npc.id ? "…" : "Generate"}</button>
             <button onClick={() => generate(npc.id, "art")} disabled={busyId !== null} title="Generate portrait art (ComfyUI)">Art</button>
+            {npc.statBlock && (
+              <button
+                onClick={async () => {
+                  setError(null);
+                  try {
+                    await campaignsApi.sendNpcToInitiative(npc.id);
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : "Could not add to initiative");
+                  }
+                }}
+              >
+                Initiative
+              </button>
+            )}
             <button onClick={() => remove(npc.id)} disabled={busyId !== null}>✕</button>
           </div>
           {openId === npc.id && (
@@ -100,9 +114,15 @@ export function NpcSection({ campaignId }: { campaignId: number }) {
                   style={{ width: 160, height: 200, objectFit: "cover", border: "1px solid var(--border-strong)", borderRadius: 6, background: "var(--surface-sunken)" }}
                   onError={(e) => ((e.target as HTMLImageElement).style.display = "none")}
                 />
+                <img
+                  src={campaignsApi.npcImageUrl(npc.id, npc.updatedAt ? new Date(npc.updatedAt).getTime() : 0)}
+                  alt=""
+                  style={{ width: 72, height: 72, objectFit: "cover", borderRadius: "50%", marginTop: 8, border: "1px solid var(--border-strong)" }}
+                  onError={(e) => ((e.target as HTMLImageElement).style.display = "none")}
+                />
               </div>
               <div>
-                {(["appearance", "personality", "motivation", "secret", "notes"] as const).map((field) => (
+                {(["appearance", "personality", "voice", "motivation", "secret", "hooks", "notes"] as const).map((field) => (
                   <div key={field}>
                     <label style={labelStyle}>{field}</label>
                     <textarea

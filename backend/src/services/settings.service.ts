@@ -15,11 +15,15 @@ export interface AiSettings {
   llmBasicUser: string;
   comfyUrl: string;
   comfyCheckpoint: string;
+  comfyBasicUser: string;
 }
 
 export interface AiSecrets extends AiSettings {
   llmApiKey: string;
   llmBasicPassword: string;
+  comfyApiKey: string;
+  comfyBasicPassword: string;
+  comfyExtraHeaders: Record<string, string>;
 }
 
 const DEFAULTS: AiSettings = {
@@ -28,6 +32,7 @@ const DEFAULTS: AiSettings = {
   llmBasicUser: "",
   comfyUrl: process.env.AI_COMFY_URL ?? "http://10.1.202.26:8188",
   comfyCheckpoint: process.env.AI_COMFY_CHECKPOINT ?? "juggernautXL_version4NSFW.safetensors",
+  comfyBasicUser: "",
 };
 
 const KEY_MAP: Record<keyof AiSettings, string> = {
@@ -36,10 +41,16 @@ const KEY_MAP: Record<keyof AiSettings, string> = {
   llmBasicUser: "ai_llm_basic_user",
   comfyUrl: "ai_comfy_url",
   comfyCheckpoint: "ai_comfy_checkpoint",
+  comfyBasicUser: "ai_comfy_basic_user",
 };
 
 const API_KEY = "ai_llm_api_key";
 const BASIC_PASSWORD = "ai_llm_basic_password";
+const COMFY_API_KEY = "ai_comfy_api_key";
+const COMFY_BASIC_PASSWORD = "ai_comfy_basic_password";
+const COMFY_HEADERS = "ai_comfy_extra_headers";
+
+const STICKY_EMPTY = new Set<keyof AiSettings>(["llmUrl", "comfyUrl", "llmBasicUser", "comfyBasicUser"]);
 
 function readRows(): Map<string, string> {
   const rows = db.select().from(appSettings).all();
@@ -55,23 +66,49 @@ export function getAiSecrets(): AiSecrets {
   const byKey = readRows();
   const out: AiSettings = { ...DEFAULTS };
   for (const [field, key] of Object.entries(KEY_MAP) as [keyof AiSettings, string][]) {
-    if (field === "llmBasicUser") {
-      if (byKey.has(key)) out.llmBasicUser = byKey.get(key) ?? "";
-      else out.llmBasicUser = process.env.AI_LLM_BASIC_USER ?? "";
+    if (!byKey.has(key)) {
+      if (field === "llmBasicUser") out.llmBasicUser = process.env.AI_LLM_BASIC_USER ?? "";
+      if (field === "comfyBasicUser") out.comfyBasicUser = process.env.AI_COMFY_BASIC_USER ?? "";
       continue;
     }
-    const value = byKey.get(key);
-    if (value !== undefined && value !== "") out[field] = value;
+    const value = byKey.get(key) ?? "";
+    if (value === "" && !STICKY_EMPTY.has(field)) continue;
+    out[field] = value;
   }
   return {
     ...out,
     llmApiKey: storedOrEnv(byKey, API_KEY, process.env.AI_LLM_API_KEY),
     llmBasicPassword: storedOrEnv(byKey, BASIC_PASSWORD, process.env.AI_LLM_BASIC_PASSWORD),
+    comfyApiKey: storedOrEnv(byKey, COMFY_API_KEY, process.env.AI_COMFY_API_KEY),
+    comfyBasicPassword: storedOrEnv(byKey, COMFY_BASIC_PASSWORD, process.env.AI_COMFY_BASIC_PASSWORD),
+    comfyExtraHeaders: parseHeaderMap(byKey.get(COMFY_HEADERS)),
   };
 }
 
+function parseHeaderMap(raw: string | undefined): Record<string, string> {
+  if (!raw) return {};
+  try {
+    const value = JSON.parse(raw) as unknown;
+    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+    const out: Record<string, string> = {};
+    for (const [key, header] of Object.entries(value)) {
+      if (typeof header === "string" && /^[A-Za-z0-9-]{1,40}$/.test(key)) out[key] = header;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
 export function getAiSettings(): AiSettings {
-  const { llmApiKey: _key, llmBasicPassword: _password, ...settings } = getAiSecrets();
+  const {
+    llmApiKey: _key,
+    llmBasicPassword: _password,
+    comfyApiKey: _comfyKey,
+    comfyBasicPassword: _comfyPassword,
+    comfyExtraHeaders: _headers,
+    ...settings
+  } = getAiSecrets();
   return settings;
 }
 
@@ -88,7 +125,7 @@ async function upsert(key: string, value: string) {
 }
 
 export async function setAiSettings(partial: AiSettingsInput): Promise<AiSettingsPublic> {
-  const publicFields: (keyof AiSettings)[] = ["llmUrl", "llmModel", "llmBasicUser", "comfyUrl", "comfyCheckpoint"];
+  const publicFields: (keyof AiSettings)[] = ["llmUrl", "llmModel", "llmBasicUser", "comfyUrl", "comfyCheckpoint", "comfyBasicUser"];
   for (const field of publicFields) {
     const value = partial[field];
     if (value !== undefined) await upsert(KEY_MAP[field], value);
@@ -97,5 +134,21 @@ export async function setAiSettings(partial: AiSettingsInput): Promise<AiSetting
   else if (partial.llmApiKey !== undefined && partial.llmApiKey.trim() !== "") await upsert(API_KEY, partial.llmApiKey.trim());
   if (partial.clearLlmBasicPassword) await upsert(BASIC_PASSWORD, "");
   else if (partial.llmBasicPassword !== undefined && partial.llmBasicPassword !== "") await upsert(BASIC_PASSWORD, partial.llmBasicPassword);
+  if (partial.clearComfyApiKey) await upsert(COMFY_API_KEY, "");
+  else if (partial.comfyApiKey !== undefined && partial.comfyApiKey.trim() !== "") await upsert(COMFY_API_KEY, partial.comfyApiKey.trim());
+  if (partial.clearComfyBasicPassword) await upsert(COMFY_BASIC_PASSWORD, "");
+  else if (partial.comfyBasicPassword !== undefined && partial.comfyBasicPassword !== "") await upsert(COMFY_BASIC_PASSWORD, partial.comfyBasicPassword);
+  if (partial.comfyExtraHeaders !== undefined) await upsert(COMFY_HEADERS, JSON.stringify(sanitizeHeaders(partial.comfyExtraHeaders)));
   return getPublicAiSettings();
+}
+
+function sanitizeHeaders(headers: Record<string, string>): Record<string, string> {
+  const blocked = new Set(["authorization", "x-llm-authorization", "host", "cookie", "content-length"]);
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(headers)) {
+    if (!/^[A-Za-z0-9-]{1,40}$/.test(key) || blocked.has(key.toLowerCase())) continue;
+    if (Object.keys(out).length >= 8) break;
+    out[key] = value.slice(0, 500);
+  }
+  return out;
 }

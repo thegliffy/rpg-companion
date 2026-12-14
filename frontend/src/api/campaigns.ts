@@ -119,6 +119,12 @@ export async function generateNpcArt(id: number, instructions?: string): Promise
   return data.npc;
 }
 
+export async function sendNpcToInitiative(id: number): Promise<void> {
+  await parseOrThrow(
+    await fetch(`/api/campaigns/npcs/${id}/initiative`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }),
+  );
+}
+
 export function npcImageUrl(id: number, version: number): string {
   return `/api/campaigns/npcs/${id}/image?v=${version}`;
 }
