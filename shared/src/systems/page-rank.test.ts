@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { queryTerms } from "./book-source.js";
-import { clipAroundMatch, entryLooksCutOff, normalizeOcrText, OCR_HINT, tidyTitle } from "./page-text.js";
+import { clipAroundMatch, entryLooksCutOff, normalizeOcrText, OCR_HINT, tidyTitle, trimToEntry } from "./page-text.js";
 import { preferredBookType, rankPages, reformulateQueries, type RankPage } from "./page-rank.js";
 
 const PHB = "phb-book";
@@ -153,6 +153,33 @@ describe("ocr page text", () => {
     const normalized = normalizeOcrText("|||| .... ___  \n\n  ***");
     assert.equal(normalized.poor, true);
     assert.equal(normalized.hint, OCR_HINT);
+  });
+
+  it("trims to flame blade and leaves fire bolt off a shared page", () => {
+    const page = `Fire Bolt
+Evocation cantrip
+
+Casting Time: 1 action
+Range: 120 feet
+Components: V, S
+Duration: Instantaneous
+
+You hurl a mote of fire at a creature or object within range.
+
+Flame Blade
+2nd-level evocation
+
+Casting Time: 1 bonus action
+Range: Self
+Components: V, S, M (a leaf of sumac)
+Duration: Concentration, up to 10 minutes
+
+You evoke a fiery blade in your free hand. The blade is similar to a scimitar.`;
+    const trimmed = trimToEntry(page, ["flame blade", "flame", "blade"], 1600);
+    assert.equal(trimmed.startsWith("Flame Blade"), true);
+    assert.equal(trimmed.includes("Fire Bolt"), false);
+    assert.match(trimmed, /Casting Time: 1 bonus action/);
+    assert.equal(trimmed.includes("You hurl a mote"), false);
   });
 
   it("clips around the entry instead of the earlier spell, and notices a cut-off stat block", () => {

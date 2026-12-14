@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { IMAGE_STYLES, type CharacterAudit, type CharacterProposal, type NpcDraft } from "shared";
 import * as studioApi from "../api/studio";
 import { downloadCircularToken } from "../studio/tokenCrop";
+import { ViewInBookLink } from "../components/BookCitations";
 
 type Tab = "characters" | "npcs" | "images" | "history";
 
@@ -223,7 +224,7 @@ function Review({
         ))}
       </ul>
       {audit.citations.map((cite) => (
-        <p key={cite.label}><a href={cite.bookSource.url}>View {cite.label} in {cite.bookSource.bookTitle}</a></p>
+        <p key={cite.label}><ViewInBookLink source={cite.bookSource} /> ({cite.label})</p>
       ))}
       {proposal.homebrew.length > 0 && (
         <div>
@@ -436,7 +437,7 @@ function NpcTab({ enabled, llm, campaigns }: { enabled: boolean; llm: boolean; c
                 CR {draft.statBlock.cr} · AC {draft.statBlock.ac} · HP {draft.statBlock.hp} · {draft.statBlock.monsterName || draft.statBlock.source}
                 {draft.statBlock.origin === "custom" ? " · homebrew" : ""}
                 {draft.statBlock.bookSource && (
-                  <> · <a href={draft.statBlock.bookSource.url}>View in book</a></>
+                  <> · <ViewInBookLink source={draft.statBlock.bookSource} /></>
                 )}
                 <button
                   type="button"

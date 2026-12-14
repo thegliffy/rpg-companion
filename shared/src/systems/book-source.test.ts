@@ -8,6 +8,7 @@ import {
   planFromToolArguments,
   queriesFromModelText,
   queriesFromToolArguments,
+  rewriteReaderUrl,
   snippetParts,
   snippetText,
   toPublicAiSettings,
@@ -64,6 +65,35 @@ describe("search snippets", () => {
 
   it("drops any tag that is not the highlight", () => {
     assert.equal(snippetText("no <img src=x onerror=alert(1)> <b>goblin</b>"), "no goblin");
+  });
+
+  it("keeps a <mark> highlight and drops every other tag, including one nested inside it", () => {
+    const parts = snippetParts('the <mark class="hit">flame blade</mark> spell');
+    assert.deepEqual(parts, [
+      { text: "the ", highlight: false },
+      { text: "flame blade", highlight: true },
+      { text: " spell", highlight: false },
+    ]);
+    assert.equal(snippetText('no <img src=x onerror=alert(1)> <mark>goblin</mark>'), "no goblin");
+    assert.equal(snippetText("<mark>flame <b>blade</b></mark>"), "flame blade");
+    assert.equal(snippetText("<mark><script>alert(1)</script>blade</mark>"), "alert(1)blade");
+    assert.equal(JSON.stringify(parts).includes("<mark>"), false);
+  });
+});
+
+describe("public reader links", () => {
+  it("rewrites a saved LAN citation onto the public Grimoire URL", () => {
+    const stored = `http://10.0.0.10:9481/library/book/${PHB}?page=250`;
+    assert.equal(
+      rewriteReaderUrl(stored, "https://grimm.gliffy.tv"),
+      `https://grimm.gliffy.tv/library/book/${PHB}?page=250`,
+    );
+    assert.equal(
+      rewriteReaderUrl(stored, "https://books.example/grimoire/"),
+      `https://books.example/grimoire/library/book/${PHB}?page=250`,
+    );
+    assert.equal(rewriteReaderUrl(stored, ""), stored);
+    assert.equal(rewriteReaderUrl("https://example.com/other", "https://grimm.gliffy.tv"), "https://example.com/other");
   });
 });
 

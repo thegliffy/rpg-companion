@@ -121,7 +121,7 @@ function authed(cookie: string, path: string, init: RequestInit = {}) {
 describe("book search and cited answers", () => {
   it("hides the feature until Grimoire is saved, then links each hit to the reader page", async () => {
     const beforeConfig = await authed(dmCookie, "/api/library/status");
-    assert.deepEqual(await beforeConfig.json(), { grimoire: false, llm: true });
+    assert.deepEqual(await beforeConfig.json(), { grimoire: false, llm: true, readerBaseUrl: "" });
 
     const saved = await authed(adminCookie, "/api/integrations/grimoire/config", {
       method: "PUT",
@@ -206,5 +206,192 @@ describe("book search and cited answers", () => {
     assert.match(text, new RegExp(`/library/book/${BOOK}\\?page=241`));
     assert.equal(text.includes(LLM_KEY), false);
     assert.equal(text.includes(KEY), false);
+  });
+
+  it("keeps spell fields when the page filter asks for a monster", async () => {
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      if (url.startsWith(baseUrl)) return originalFetch(input, init);
+      assert.equal(new Headers(init?.headers).get("Authorization"), `Bearer ${LLM_KEY}`);
+      return jsonResponse(200, {
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              name: "Flame Blade",
+              type: "spell",
+              data: {
+                level: 2,
+                school: "evocation",
+                castingTime: "1 bonus action",
+                range: "Self",
+                duration: "Concentration, up to 10 minutes",
+                description: "You evoke a fiery blade.",
+                classes: ["druid"],
+              },
+            }),
+          },
+        }],
+      });
+    };
+    const extracted = await authed(dmCookie, "/api/library/extract", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ type: "monster", pages: [{ bookId: BOOK, page: 241, title: "Player's Handbook" }] }),
+    });
+    assert.equal(extracted.status, 200);
+    const body = await extracted.json();
+    assert.equal(body.draft.ok, false);
+    assert.notDeepEqual(body.draft.data, {});
+    assert.equal(body.draft.suggestedType, "spell");
+    assert.equal(body.detectedType, "spell");
+    assert.match(body.draft.issues.join(" "), /spell/i);
+    assert.equal(body.draft.data.castingTime, "1 bonus action");
+    assert.equal(listVisibleCustomContent(1).length, 0);
+  });
+
+  it("tells the model to extract flame blade, not the earlier fire bolt, and warns on a mismatch", async () => {
+    const shared = `Fire Bolt
+Evocation cantrip
+
+Casting Time: 1 action
+Range: 120 feet
+Components: V, S
+Duration: Instantaneous
+
+You hurl a mote of fire.
+
+Flame Blade
+2nd-level evocation
+
+Casting Time: 1 bonus action
+Range: Self
+Components: V, S, M (a leaf of sumac)
+Duration: Concentration, up to 10 minutes
+
+You evoke a fiery blade in your free hand.`;
+    setGrimoireFetchForTests(async (input, init) => {
+      const url = String(input);
+      assert.equal(new Headers(init?.headers).get("X-API-Key"), KEY);
+      assert.equal(init?.redirect, "manual");
+      assert.equal(url.includes("grimm.gliffy.tv"), false);
+      if (url.includes("/page/243/text")) return jsonResponse(200, { text: shared });
+      if (url.includes("/api/books?")) return jsonResponse(200, { books: [{ id: BOOK, title: "Player's Handbook", page_count: 320 }] });
+      return jsonResponse(404, { detail: "not found" });
+    });
+    let prompt = "";
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      if (url.startsWith(baseUrl)) return originalFetch(input, init);
+      const body = JSON.parse(String(init?.body)) as { messages: { content: string }[] };
+      prompt = body.messages.map((message) => message.content).join("\n");
+      return jsonResponse(200, {
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              name: "Fire Bolt",
+              type: "spell",
+              data: { level: 0, school: "evocation", castingTime: "1 action", description: "You hurl a mote of fire.", classes: ["wizard"] },
+            }),
+          },
+        }],
+      });
+    };
+    const extracted = await authed(dmCookie, "/api/library/extract", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        type: "spell",
+        target: "flame blade",
+        pages: [{ bookId: BOOK, page: 243, title: "Player's Handbook" }],
+      }),
+    });
+    assert.equal(extracted.status, 200);
+    const body = await extracted.json();
+    assert.match(prompt, /flame blade/i);
+    assert.match(prompt, /Entry to extract: flame blade/);
+    assert.equal(prompt.includes("Fire Bolt"), false);
+    assert.match(prompt, /Flame Blade/);
+    assert.match(body.draft.warnings.join(" "), /Fire Bolt/);
+    assert.match(body.draft.warnings.join(" "), /flame blade/);
+  });
+
+  it("cites the book title and the public reader URL, and still calls the internal API", async () => {
+    const MM = "6f1c2a40-2222-4a1e-9c0a-bbbbbbbbbbbb";
+    const seen: string[] = [];
+    const saved = await authed(adminCookie, "/api/integrations/grimoire/config", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ publicUrl: "https://grimm.gliffy.tv/" }),
+    });
+    assert.equal(saved.status, 200);
+    const config = await saved.json();
+    assert.equal(config.config.publicUrl, "https://grimm.gliffy.tv");
+    assert.equal(config.config.baseUrl, "http://grimoire.local:9481");
+    assert.equal(JSON.stringify(config).includes(KEY), false);
+
+    setGrimoireFetchForTests(async (input, init) => {
+      const url = String(input);
+      seen.push(url);
+      assert.equal(new Headers(init?.headers).get("X-API-Key"), KEY);
+      assert.equal(url.includes(KEY), false);
+      assert.equal(init?.redirect, "manual");
+      if (url.includes("/api/search")) {
+        return jsonResponse(200, {
+          query: "goblin",
+          total: 1,
+          results: [{
+            id: MM,
+            book_title: "Monster Manual",
+            page_number: 250,
+            snippet: "a <mark>goblin</mark> <img src=x onerror=alert(1)>",
+          }],
+        });
+      }
+      if (url.includes("/page/250/text")) {
+        return jsonResponse(200, { text: "Goblin\nSmall humanoid\nArmor Class 15\nHit Points 7\nChallenge 1/4" });
+      }
+      if (url.includes("/api/books?")) {
+        return jsonResponse(200, { books: [{ id: MM, title: "Monster Manual", page_count: 352 }] });
+      }
+      return jsonResponse(404, { detail: "not found" });
+    });
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      if (url.startsWith(baseUrl)) return originalFetch(input, init);
+      return jsonResponse(200, {
+        choices: [{ message: { content: JSON.stringify({ name: "Goblin", data: { cr: 0.25, hp: 7, str: 8, dex: 14, con: 10, int: 10, wis: 8, cha: 8 } }) } }],
+      });
+    };
+
+    const search = await authed(playerCookie, "/api/library/search?q=goblin");
+    assert.equal(search.status, 200);
+    const hits = await search.json();
+    assert.equal(hits.hits[0].title, "Monster Manual");
+    assert.equal(hits.hits[0].url, `https://grimm.gliffy.tv/library/book/${MM}?page=250`);
+    assert.deepEqual(hits.hits[0].snippet.filter((part: { highlight: boolean }) => part.highlight), [{ text: "goblin", highlight: true }]);
+    assert.equal(JSON.stringify(hits).includes("<mark>"), false);
+    assert.equal(JSON.stringify(hits).includes("<img"), false);
+
+    const extracted = await authed(dmCookie, "/api/library/extract", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ type: "monster", pages: [{ bookId: MM, page: 250 }] }),
+    });
+    assert.equal(extracted.status, 200);
+    const draft = await extracted.json();
+    assert.equal(draft.bookSource.bookTitle, "Monster Manual");
+    assert.equal(draft.bookSource.page, 250);
+    assert.equal(draft.bookSource.url, `https://grimm.gliffy.tv/library/book/${MM}?page=250`);
+    assert.ok(seen.length > 0);
+    assert.ok(seen.every((url) => url.startsWith("http://grimoire.local:9481")));
+    assert.equal(seen.some((url) => url.includes("grimm.gliffy.tv")), false);
+
+    const cleared = await authed(adminCookie, "/api/integrations/grimoire/config", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ publicUrl: "" }),
+    });
+    assert.equal(cleared.status, 200);
+    assert.equal((await cleared.json()).config.publicUrl, "");
   });
 });

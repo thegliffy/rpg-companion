@@ -7,6 +7,7 @@ const inputStyle = { width: "100%" } as const;
 export function GrimoireSettingsSection() {
   const [config, setConfig] = useState<grimoireApi.GrimoirePublicConfig | null>(null);
   const [baseUrl, setBaseUrl] = useState("");
+  const [publicUrl, setPublicUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [autoApprove, setAutoApprove] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -20,6 +21,7 @@ export function GrimoireSettingsSection() {
       .then((next) => {
         setConfig(next);
         setBaseUrl(next.baseUrl);
+        setPublicUrl(next.publicUrl ?? "");
         setAutoApprove(next.autoApprove);
       })
       .catch((err) => setMessage(err instanceof Error ? err.message : "Failed to load Grimoire settings"));
@@ -31,12 +33,14 @@ export function GrimoireSettingsSection() {
     try {
       const next = await grimoireApi.saveGrimoireConfig({
         baseUrl,
+        publicUrl,
         ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
         ...(clearApiKey ? { clearApiKey: true } : {}),
         autoApprove,
       });
       setConfig(next);
       setBaseUrl(next.baseUrl);
+      setPublicUrl(next.publicUrl ?? "");
       setAutoApprove(next.autoApprove);
       setApiKey("");
       setMessage(clearApiKey ? "Saved. The API key was removed." : "Saved.");
@@ -64,6 +68,20 @@ export function GrimoireSettingsSection() {
             Server URL (for example http://grimoire.local:9481)
           </label>
           <input id="grimoire-url" style={inputStyle} value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="http://grimoire.local:9481" />
+          <label style={labelStyle} htmlFor="grimoire-public-url">
+            Public Grimoire URL (optional, for example https://grimm.gliffy.tv)
+          </label>
+          <input
+            id="grimoire-public-url"
+            style={inputStyle}
+            value={publicUrl}
+            onChange={(e) => setPublicUrl(e.target.value)}
+            placeholder="https://grimm.gliffy.tv"
+          />
+          <p style={{ color: "var(--text-dim)", fontSize: "0.8rem", margin: "0.25rem 0 0" }}>
+            Reader links shown to people use this address. The server still calls the Server URL above. Leave this
+            blank and those links use the Server URL too.
+          </p>
           <label style={labelStyle} htmlFor="grimoire-key">
             API key {config.apiKeySet ? `(saved key ${config.apiKeyMasked}; leave blank to keep it)` : "(grim_…)"}
           </label>

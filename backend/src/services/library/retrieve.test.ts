@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { GrimoireHttpError } from "../grimoire/client.js";
-import { gatherForQuestion, searchLibrary, type LibraryReader } from "./retrieve.js";
+import { gatherForQuestion, readEntrySpan, searchLibrary, type LibraryReader } from "./retrieve.js";
 
 const BASE = "http://grimoire.local:9481";
 const PHB = "phb-book-id";
@@ -163,6 +163,43 @@ describe("book retrieval", () => {
     );
     assert.match(result.pages[1]?.text ?? "", /Duration: Instantaneous/);
     assert.match(result.pages[1]?.url ?? "", /page=242/);
+  });
+
+  it("reads flame blade instead of fire bolt and pulls the next page when the entry continues", async () => {
+    const shared = `Fire Bolt
+Evocation cantrip
+
+Casting Time: 1 action
+Range: 120 feet
+Components: V, S
+Duration: Instantaneous
+
+You hurl a mote of fire at a creature or object within range.
+
+Flame Blade
+2nd-level evocation
+
+Casting Time: 1 bonus action
+Range: Self`;
+    const next = `Duration: Concentration, up to 10 minutes
+
+You evoke a fiery blade in your free hand.
+
+Fireball
+3rd-level evocation
+
+Casting Time: 1 action
+Range: 150 feet`;
+    const fake = client(
+      { [`${PHB}:243`]: shared, [`${PHB}:244`]: next },
+      [],
+    );
+    const pages = await readEntrySpan(fake, PHB, 243, "Player's Handbook", 1600, 3, [], ["flame blade", "flame", "blade"]);
+    assert.deepEqual(pages.map((page) => page.page), [243, 244]);
+    assert.equal(pages[0]?.text.startsWith("Flame Blade"), true);
+    assert.equal(pages[0]?.text.includes("Fire Bolt"), false);
+    assert.match(pages[1]?.text ?? "", /Duration: Concentration/);
+    assert.equal(pages[1]?.text.includes("Fireball"), false);
   });
 
   it("puts the entry first in search results and records why", async () => {

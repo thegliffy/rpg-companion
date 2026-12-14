@@ -1048,6 +1048,16 @@ export function CustomContentManager({
   const [languageSpeakersText, setLanguageSpeakersText] = useState("");
   const [languageDescription, setLanguageDescription] = useState("");
 
+  async function approveItem(id: number) {
+    setError(null);
+    try {
+      await customContentApi.approveCustomContent(id);
+      refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Approve failed");
+    }
+  }
+
   function refresh() {
     customContentApi
       .listCustomContent()
@@ -2941,6 +2951,11 @@ export function CustomContentManager({
       <BookImportPanel onImported={refresh} />
 
       <div style={box}>
+        <PendingImports
+          items={canManageAllContent ? allContentSummaries : items}
+          canApprove={user?.role === "admin"}
+          onApprove={(id) => void approveItem(id)}
+        />
         <h3>{canManageAllContent ? "All items" : "My items"}</h3>
         {canManageAllContent ? (
           <>
@@ -2951,11 +2966,16 @@ export function CustomContentManager({
                 style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0.3rem 0", borderBottom: "1px solid var(--border-faint)" }}
               >
                 <span>
-                  <strong>{item.name}</strong> ({SYSTEM_LABELS[item.system]} {TYPE_LABELS[item.type]}) — {item.status} — by{" "}
-                  {item.createdByUsername}{" "}
+                  <strong>{item.name}</strong> ({SYSTEM_LABELS[item.system]} {TYPE_LABELS[item.type]})
+                  {item.status === "pending" ? <strong> (pending)</strong> : ` — ${item.status}`} — by {item.createdByUsername}{" "}
                   <ViewInBookLink source={item.bookSource} />
                 </span>
                 <span>
+                  {user?.role === "admin" && item.status === "pending" && (
+                    <button type="button" onClick={() => void approveItem(item.id)}>
+                      Approve
+                    </button>
+                  )}{" "}
                   <button type="button" onClick={() => startEditById(item.id)}>
                     Edit
                   </button>{" "}
@@ -2972,10 +2992,16 @@ export function CustomContentManager({
             {items.map((item) => (
               <div key={item.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0.3rem 0", borderBottom: "1px solid var(--border-faint)" }}>
                 <span>
-                  <strong>{item.name}</strong> ({SYSTEM_LABELS[item.system]} {TYPE_LABELS[item.type]}) — {item.status}{" "}
+                  <strong>{item.name}</strong> ({SYSTEM_LABELS[item.system]} {TYPE_LABELS[item.type]})
+                  {item.status === "pending" ? <strong> (pending)</strong> : ` — ${item.status}`}{" "}
                   <ViewInBookLink source={item.bookSource} />
                 </span>
                 <span>
+                  {user?.role === "admin" && item.status === "pending" && (
+                    <button type="button" onClick={() => void approveItem(item.id)}>
+                      Approve
+                    </button>
+                  )}{" "}
                   <button type="button" onClick={() => startEdit(item)}>
                     Edit
                   </button>{" "}
@@ -5803,6 +5829,39 @@ export function CustomContentManager({
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+function PendingImports({
+  items,
+  canApprove,
+  onApprove,
+}: {
+  items: { id: number; name: string; type: CustomContentType; status: string }[];
+  canApprove: boolean;
+  onApprove: (id: number) => void;
+}) {
+  const pending = items.filter((item) => item.status === "pending");
+  if (pending.length === 0) return null;
+  return (
+    <div data-pending-imports style={{ marginBottom: "1rem", paddingBottom: "0.6rem", borderBottom: "1px solid var(--border)" }}>
+      <h3>Pending approval ({pending.length})</h3>
+      <p style={{ margin: "0 0 0.5rem", fontSize: "0.9rem" }}>
+        Imported entries stay marked (pending) until an admin approves them. Until then they are not shared with everyone else.
+      </p>
+      {pending.map((item) => (
+        <div key={item.id} style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem", alignItems: "center", padding: "0.25rem 0" }}>
+          <span>
+            <strong>{item.name}</strong> ({TYPE_LABELS[item.type]}) <strong>(pending)</strong>
+          </span>
+          {canApprove && (
+            <button type="button" onClick={() => onApprove(item.id)}>
+              Approve
+            </button>
+          )}
+        </div>
+      ))}
     </div>
   );
 }

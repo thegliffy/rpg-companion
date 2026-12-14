@@ -33,6 +33,26 @@ export function normalizeOcrText(raw: string, bookTitle?: string): NormalizedPag
   return poor ? { text, poor: true, hint: OCR_HINT } : { text, poor: false };
 }
 
+/**
+ * Keep the matched entry, not the whole page. Starts at that entry's heading and stops
+ * before the next entry, then caps the length. A short page that holds two spells would
+ * otherwise send both, and the model drafts the first one.
+ */
+export function trimToEntry(text: string, terms: string[], maxChars: number): string {
+  const clean = text.trim();
+  if (!clean) return "";
+  if (terms.length === 0) return clipAroundMatch(clean, terms, maxChars);
+  // A heading match starts the entry. A word found mid-sentence (the continuation of a
+  // spell that began on the previous page) must not throw away the lines above it.
+  const anchor = headingAnchor(clean, terms);
+  if (anchor < 0) {
+    if (foreignHeading(clean, terms)) return "";
+    return clipAroundMatch(sliceBeforeNextEntry(clean), terms, maxChars);
+  }
+  const from = clean.slice(lineStart(clean, anchor)).trimStart();
+  return clipAroundMatch(sliceBeforeNextEntry(from), terms, maxChars);
+}
+
 /** Keep the region around the query instead of the first N characters of the page. */
 export function clipAroundMatch(text: string, terms: string[], maxChars: number): string {
   const clean = text.trim();
@@ -77,6 +97,18 @@ export function entryLooksCutOff(text: string, terms: string[]): boolean {
 }
 
 export function findAnchor(text: string, terms: string[]): number {
+  const heading = headingAnchor(text, terms);
+  if (heading >= 0) return heading;
+  const ordered = [...terms].sort((a, b) => b.length - a.length);
+  const lower = text.toLowerCase();
+  for (const term of ordered) {
+    const at = lower.indexOf(term.toLowerCase());
+    if (at >= 0) return at;
+  }
+  return -1;
+}
+
+function headingAnchor(text: string, terms: string[]): number {
   const lines = text.split("\n");
   let offset = 0;
   const ordered = [...terms].sort((a, b) => b.length - a.length);
@@ -86,11 +118,6 @@ export function findAnchor(text: string, terms: string[]): number {
       if (lineStartsWith(trimmed, term) && !isNameList(trimmed)) return offset + line.indexOf(trimmed);
     }
     offset += line.length + 1;
-  }
-  const lower = text.toLowerCase();
-  for (const term of ordered) {
-    const at = lower.indexOf(term.toLowerCase());
-    if (at >= 0) return at;
   }
   return -1;
 }
@@ -151,6 +178,58 @@ function isPoor(text: string): boolean {
   if (letters < 20) return true;
   const compact = text.replace(/\s+/g, "");
   return compact.length > 0 && letters / compact.length < 0.4 && letters < 80;
+}
+
+function sliceBeforeNextEntry(text: string): string {
+  const lines = text.split("\n");
+  const kept: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (i > 0 && isEntryHeading(lines[i] ?? "", nextNonEmptyLine(lines, i))) break;
+    kept.push(lines[i] ?? "");
+  }
+  return kept.join("\n").trim();
+}
+
+function foreignHeading(text: string, terms: string[]): boolean {
+  const lines = text.split("\n");
+  const first = lines.find((line) => line.trim())?.trim() ?? "";
+  if (!first || !isEntryHeading(first, nextNonEmptyLine(lines, indexOfLine(lines, first)))) return false;
+  return !terms.some((term) => lineStartsWith(first, term));
+}
+
+function indexOfLine(lines: string[], trimmed: string): number {
+  return lines.findIndex((line) => line.trim() === trimmed);
+}
+
+function nextNonEmptyLine(lines: string[], index: number): string {
+  for (let i = index + 1; i < lines.length && i < index + 4; i++) {
+    const trimmed = lines[i]?.trim() ?? "";
+    if (trimmed) return trimmed;
+  }
+  return "";
+}
+
+function isEntryHeading(line: string, next: string): boolean {
+  const name = line.trim();
+  if (name.length < 2 || name.length > 80) return false;
+  if (/[.!?:,]$/.test(name)) return false;
+  if (name.split(/\s+/).length > 8) return false;
+  if (isStatLabel(name) || isTypeLine(name)) return false;
+  return isTypeLine(next) || /^(?:armor class|prerequisite|casting time)\b/i.test(next);
+}
+
+function isStatLabel(line: string): boolean {
+  return /^(?:casting time|range|components|duration|armor class|hit points|speed|str|dex|con|int|wis|cha|skills|senses|languages|challenge|damage|at higher levels)\b/i.test(
+    line.trim(),
+  );
+}
+
+function isTypeLine(line: string): boolean {
+  const text = line.trim();
+  if (/^\d+(?:st|nd|rd|th)[- ]level\b/i.test(text)) return true;
+  if (/\bcantrip\b/i.test(text) && text.length < 40) return true;
+  if (/^(?:tiny|small|medium|large|huge|gargantuan)\s+/i.test(text)) return true;
+  return /\b(?:wondrous item|requires attunement|weapon\s*\(|armor\s*\()/i.test(text);
 }
 
 function lineStartsWith(line: string, term: string): boolean {

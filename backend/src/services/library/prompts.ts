@@ -55,17 +55,30 @@ const SHAPES: Partial<Record<CustomContentType, string>> = {
     "A class feature is a feat: put its rules in description. Omit bonuses that the page does not state.",
 };
 
-export function extractSystemPrompt(type: CustomContentType): string {
+export function extractSystemPrompt(type: CustomContentType, target?: string): string {
   const shape = SHAPES[type] ?? "data: only fields you can quote from the pages.";
+  const name = target?.trim().slice(0, 120);
+  const focus = name
+    ? `Extract only the entry named "${name}". Ignore every other entry on the same page. `
+    : "";
   return (
-    `Extract one D&D 5e ${type} from the pages. Reply with JSON only: {"name":"...","data":{...}}. ` +
+    `${focus}Extract one D&D 5e ${type} from the pages. Reply with JSON only: {"name":"...","type":"${type}","data":{...}}. ` +
+    "If the pages are a different kind of entry, set type to spell, monster, item, or feat to match the page. " +
     "Use only facts printed on the pages. If a required number is not on the page, omit it. Do not invent traits. " +
     shape
   );
 }
 
-export function extractUserPrompt(pages: { title: string; page: number; text: string; hint?: string }[]): string {
-  return pages
-    .map((page) => `${page.title}, p. ${page.page}${page.hint ? `\n${page.hint}` : ""}\n${page.text}`)
-    .join("\n\n");
+export function extractUserPrompt(
+  pages: { title: string; page: number; text: string; hint?: string }[],
+  target?: string,
+): string {
+  const name = target?.trim().slice(0, 120);
+  const head = name ? `Entry to extract: ${name}\n\n` : "";
+  return (
+    head +
+    pages
+      .map((page) => `${page.title}, p. ${page.page}${page.hint ? `\n${page.hint}` : ""}\n${page.text}`)
+      .join("\n\n")
+  );
 }

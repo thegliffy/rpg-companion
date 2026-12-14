@@ -40,6 +40,26 @@ describe("Grimoire page search", () => {
     assert.equal(JSON.stringify(hit).includes("<b>"), false);
   });
 
+  it("reads a book title from book metadata and a <mark> highlight", () => {
+    const [hit] = pageHitsFromSearch(
+      {
+        results: [
+          {
+            id: BOOK,
+            book_title: "Monster Manual",
+            page_number: 250,
+            snippet: 'the <mark>goblin</mark> <img src=x onerror=alert(1)> waits',
+          },
+        ],
+      },
+      BASE,
+    );
+    assert.equal(hit.title, "Monster Manual");
+    assert.deepEqual(hit.snippet.filter((part) => part.highlight).map((part) => part.text), ["goblin"]);
+    assert.equal(JSON.stringify(hit).includes("<mark>"), false);
+    assert.equal(JSON.stringify(hit).includes("<img"), false);
+  });
+
   it("reads page text from { text } and lists books from { books }", () => {
     assert.equal(textFromPage({ text: "Fireball\nA bright streak…" }), "Fireball\nA bright streak…");
     assert.deepEqual(booksFromList({ books: [{ id: BOOK, title: "Player's Handbook", page_count: 320 }] }), [

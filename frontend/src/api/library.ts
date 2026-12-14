@@ -11,6 +11,8 @@ async function parseOrThrow(res: Response) {
 export interface LibraryStatus {
   grimoire: boolean;
   llm: boolean;
+  /** Public reader origin when set, otherwise the API URL. Empty when Grimoire is off. */
+  readerBaseUrl: string;
 }
 
 export interface BookHit {
@@ -40,6 +42,8 @@ export interface AskSource {
 
 export interface ExtractResult {
   draft: ContentDraft;
+  detectedType: ExtractType | null;
+  model: unknown;
   bookSource: BookSource;
   pages: { title: string; page: number; bookId: string; url: string; text: string; hint?: string }[];
 }
@@ -60,6 +64,7 @@ export async function listBooks(): Promise<LibraryBook[]> {
 
 export async function extractFromPages(body: {
   type: ExtractType;
+  target?: string;
   pages?: { bookId: string; page: number; title?: string }[];
   bookId?: string;
   title?: string;

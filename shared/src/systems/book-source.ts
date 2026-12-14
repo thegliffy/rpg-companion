@@ -29,6 +29,24 @@ export function grimoireReaderUrl(baseUrl: string, bookId: string, page: number)
   return `${base}/library/book/${id}?page=${n}`;
 }
 
+/**
+ * Reader links stored against the LAN API host are rewritten to the public Grimoire URL
+ * at display time. Anything that is not a `/library/book/` link is left alone.
+ */
+export function rewriteReaderUrl(storedUrl: string, readerBase: string): string {
+  const base = readerBase.trim().replace(/\/+$/, "");
+  if (!base || !storedUrl) return storedUrl;
+  try {
+    const stored = new URL(storedUrl);
+    const marker = "/library/book/";
+    const at = stored.pathname.indexOf(marker);
+    if (at < 0) return storedUrl;
+    return `${base}${stored.pathname.slice(at)}${stored.search}`;
+  } catch {
+    return storedUrl;
+  }
+}
+
 export function bookSourceForId(items: CustomContent[], contentId: string | undefined): BookSource | null {
   if (!contentId?.startsWith("custom-")) return null;
   const id = Number(contentId.slice("custom-".length));
@@ -46,15 +64,18 @@ export function bookSourceByName(items: CustomContent[], name: string): BookSour
   return items.find((item) => item.bookSource && norm(item.name) === norm(stripped))?.bookSource ?? null;
 }
 
-/** Grimoire wraps the matched term in `<b>` and HTML-escapes the rest. Keep only that highlight. */
+/**
+ * Grimoire wraps the matched term in `<b>` or, since 1.12.0, `<mark>`. HTML-escaped text
+ * stays as text. Every other tag is dropped, including tags nested inside the highlight.
+ */
 export function snippetParts(raw: string): { text: string; highlight: boolean }[] {
   const input = raw.slice(0, 2000);
   const parts: { text: string; highlight: boolean }[] = [];
-  const re = /<b>([\s\S]*?)<\/b>|([^<]+)|<[^>]*>/gi;
+  const re = /<(b|mark)\b[^>]*>([\s\S]*?)<\/\1>|([^<]+)|<[^>]*>/gi;
   let match: RegExpExecArray | null;
   while ((match = re.exec(input))) {
-    if (match[1] !== undefined) pushPart(parts, decodeEntities(match[1]), true);
-    else if (match[2] !== undefined) pushPart(parts, decodeEntities(match[2]), false);
+    if (match[1] !== undefined && match[2] !== undefined) pushPart(parts, decodeEntities(match[2].replace(/<[^>]*>/g, "")), true);
+    else if (match[3] !== undefined) pushPart(parts, decodeEntities(match[3]), false);
   }
   if (parts.length === 0 && input.trim()) pushPart(parts, decodeEntities(input.replace(/<[^>]*>/g, "")), false);
   return parts;

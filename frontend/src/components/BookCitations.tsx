@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { BookSource } from "shared";
+import { rewriteReaderUrl, type BookSource } from "shared";
 import * as libraryApi from "../api/library";
 import { BooksDialog } from "./BooksPanel";
 
@@ -36,7 +36,7 @@ export function useLibraryStatus(): libraryApi.LibraryStatus | null {
         if (!cancel) setStatus(value);
       })
       .catch(() => {
-        if (!cancel) setStatus({ grimoire: false, llm: false });
+        if (!cancel) setStatus({ grimoire: false, llm: false, readerBaseUrl: "" });
       });
     return () => {
       cancel = true;
@@ -46,10 +46,12 @@ export function useLibraryStatus(): libraryApi.LibraryStatus | null {
 }
 
 export function ViewInBookLink({ source }: { source?: BookSource | null }) {
+  const status = useLibraryStatus();
   if (!source?.url) return null;
   const pages = source.pageEnd && source.pageEnd !== source.page ? `pp. ${source.page}–${source.pageEnd}` : `p. ${source.page}`;
+  const href = status?.readerBaseUrl ? rewriteReaderUrl(source.url, status.readerBaseUrl) : source.url;
   return (
-    <a href={source.url} target="_blank" rel="noreferrer">
+    <a href={href} target="_blank" rel="noreferrer">
       View in book ({source.bookTitle}, {pages})
     </a>
   );

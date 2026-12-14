@@ -15,6 +15,7 @@ const dmOrAdmin = requireGlobalRole("dm", "admin");
 
 const settingsBody = z.object({
   baseUrl: z.string().max(300).optional(),
+  publicUrl: z.string().max(300).optional(),
   apiKey: z.string().max(500).optional(),
   clearApiKey: z.boolean().optional(),
   autoApprove: z.boolean().optional(),
