@@ -1,5 +1,6 @@
+import { useEffect, useRef } from "react";
 import { useForm, useFieldArray } from "react-hook-form";
-import type { Character, SheetField, SheetFieldType } from "shared";
+import type { Character, CharacterDraft, SheetField, SheetFieldType } from "shared";
 import type { CharacterInput } from "../api/characters";
 
 interface FormValues {
@@ -23,21 +24,46 @@ function toFormValues(character?: Character): FormValues {
 
 let nextFieldId = 0;
 
+function toDraft(values: FormValues, backstory: string | null): CharacterDraft {
+  return {
+    name: values.name,
+    hpCurrent: values.hpCurrent === "" ? null : Number(values.hpCurrent),
+    hpMax: values.hpMax === "" ? null : Number(values.hpMax),
+    notes: values.notes.trim() ? values.notes : null,
+    backstory: backstory && backstory.trim() ? backstory : null,
+    sheetData: values.sheetData,
+  };
+}
+
 export function CharacterSheetForm({
   initial,
   onSubmit,
   onCancel,
+  onDraftChange,
 }: {
   initial?: Character;
   onSubmit: (input: CharacterInput) => Promise<void>;
   onCancel?: () => void;
+  /** Fired as the player types, so a reload can restore a generic sheet that hasn't been saved. */
+  onDraftChange?: (draft: CharacterDraft) => void;
 }) {
   const {
     register,
     control,
     handleSubmit,
+    watch,
+    getValues,
     formState: { isSubmitting },
   } = useForm<FormValues>({ defaultValues: toFormValues(initial) });
+  const onDraftChangeRef = useRef(onDraftChange);
+  onDraftChangeRef.current = onDraftChange;
+
+  useEffect(() => {
+    const emit = () => onDraftChangeRef.current?.(toDraft(getValues(), initial?.backstory ?? null));
+    emit();
+    const subscription = watch(() => emit());
+    return () => subscription.unsubscribe();
+  }, [watch, getValues, initial]);
 
   const { fields, append, remove } = useFieldArray({ control, name: "sheetData" });
 
