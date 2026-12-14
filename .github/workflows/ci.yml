@@ -42,6 +42,9 @@ jobs:
       - name: Test shared
         run: npm test --workspace shared
 
+      - name: Test frontend
+        run: npm test --workspace frontend
+
       - name: Test backend (native-module-free subset)
         # better-sqlite3 can't compile on current Node majors, so any test whose import chain
         # reaches db/client.js is skipped here and exercised via the Docker build path

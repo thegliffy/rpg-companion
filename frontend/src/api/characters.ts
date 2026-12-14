@@ -2,10 +2,13 @@ import type { Character } from "shared";
 
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  /** Present on a 409 from PATCH /characters/:id — the row that won the race. */
+  character?: Character;
+  constructor(message: string, status: number, character?: Character) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.character = character;
   }
 }
 
@@ -19,7 +22,7 @@ function errorText(body: { error?: unknown; issues?: unknown }, fallback: string
 async function parseOrThrow(res: Response) {
   if (!res.ok) {
     const body = await res.json().catch(() => ({ error: res.statusText }));
-    throw new ApiError(errorText(body, "Request failed"), res.status);
+    throw new ApiError(errorText(body, "Request failed"), res.status, body.character);
   }
   if (res.status === 204) return null;
   return res.json();
@@ -31,7 +34,7 @@ export interface CharacterInput {
   system?: Character["system"];
   hpCurrent?: number | null;
   hpMax?: number | null;
-  notes?: string;
+  notes?: string | null;
   backstory?: string | null;
   sheetData?: unknown;
   expectedUpdatedAt?: string;

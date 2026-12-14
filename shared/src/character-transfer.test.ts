@@ -8,6 +8,7 @@ import {
   characterExportFilename,
   duplicateCharacterName,
   importCharacterExport,
+  sheetForTransfer,
   type CharacterExportSource,
   type CharacterImportResult,
 } from "./character-transfer.js";
@@ -216,6 +217,55 @@ describe("importCharacterExport", () => {
     assert.equal(sheet.abilities.int, 16);
     assert.equal(sheet.privateNotes, "");
     assert.equal(sheet.level, 1);
+    assert.equal(sheet.inspiration, false);
+  });
+
+  it("round-trips inspiration and leaves concurrency tokens off the file", () => {
+    const source = {
+      name: "Mira",
+      system: "dnd5e" as const,
+      hpCurrent: 10,
+      hpMax: 10,
+      notes: null,
+      backstory: null,
+      sheetData: { ...emptyDnd5eSheet(), inspiration: true, privateNotes: "diary" },
+      updatedAt: "2026-01-02T00:00:00.000Z",
+      expectedUpdatedAt: "2026-01-02T00:00:00.000Z",
+      createdAt: "2025-01-01T00:00:00.000Z",
+    };
+    const doc = buildCharacterExport(source, { includePrivateNotes: true, exportedAt: "2026-12-14T00:00:00.000Z" });
+    const serialized = JSON.stringify(doc);
+    assert.equal((doc.character.sheetData as Dnd5eSheetData).inspiration, true);
+    assert.equal(serialized.includes("expectedUpdatedAt"), false);
+    assert.equal(serialized.includes("2026-01-02T00:00:00.000Z"), false);
+    assert.equal(serialized.includes("2025-01-01T00:00:00.000Z"), false);
+
+    const imported = expectImported(importCharacterExport(doc));
+    assert.equal((imported.character.sheetData as Dnd5eSheetData).inspiration, true);
+    assert.equal("updatedAt" in imported.character, false);
+    assert.equal("expectedUpdatedAt" in imported.character, false);
+
+    const copied = sheetForTransfer(source.sheetData, false) as Dnd5eSheetData;
+    assert.equal(copied.inspiration, true);
+    assert.equal(copied.privateNotes, "");
+  });
+
+  it("rejects a concurrency token placed on the character instead of storing it", () => {
+    const text = expectRejected(
+      importCharacterExport({
+        format: CHARACTER_EXPORT_FORMAT,
+        version: CHARACTER_EXPORT_VERSION,
+        character: {
+          name: "Mira",
+          system: "generic",
+          sheetData: [],
+          updatedAt: "2026-01-02T00:00:00.000Z",
+          expectedUpdatedAt: "2026-01-02T00:00:00.000Z",
+        },
+      }),
+    );
+    assert.match(text, /updatedAt/);
+    assert.match(text, /expectedUpdatedAt/);
   });
 
   it("rejects a file that is not an export", () => {

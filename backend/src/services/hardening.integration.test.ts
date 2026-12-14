@@ -96,6 +96,17 @@ describe("sheet conflict + shop buy transaction (#84)", () => {
         updateCharacter(character.id, { name: "Hero 3" }, { expectedUpdatedAt: character.updatedAt }),
       CharacterConflictError,
     );
+    const current = getCharacter(character.id);
+    assert.ok(current);
+    assert.equal(current.name, "Hero 2");
+    assert.notEqual(current.updatedAt, character.updatedAt);
+    // Overwrite still goes through the same check: the client retries with the winner's token.
+    const overwritten = await updateCharacter(
+      character.id,
+      { name: "Hero 3" },
+      { expectedUpdatedAt: current.updatedAt },
+    );
+    assert.equal(overwritten.name, "Hero 3");
   });
 
   it("buys an item atomically (character sheet + stock)", async () => {
@@ -473,6 +484,99 @@ describe("empty shop-item PATCH and bad portrait upload return 4xx, not 500 (#99
     assert.equal(res.status, 400, "a mislabeled/corrupt image must be rejected with a 400, not crash into a 500");
     const body = (await res.json()) as { error: string };
     assert.match(body.error, /unsupported|invalid/i);
+  });
+
+  it("closes the test server", async () => {
+    await new Promise<void>((resolve, reject) => {
+      server.close((err) => (err ? reject(err) : resolve()));
+    });
+  });
+});
+
+describe("character save conflict response (#84)", () => {
+  let server: Server;
+  let baseUrl: string;
+
+  before(async () => {
+    setupTestDatabase();
+    const app = express();
+    app.use(express.json());
+    app.use(createSessionMiddleware());
+    app.use(resolveAuth);
+    app.use("/api/auth", authRouter);
+    app.use("/api/characters", charactersRouter);
+    server = await new Promise<Server>((resolve) => {
+      const s = app.listen(0, "127.0.0.1", () => resolve(s));
+    });
+    const addr = server.address();
+    if (!addr || typeof addr === "string") throw new Error("no port");
+    baseUrl = `http://127.0.0.1:${addr.port}`;
+  });
+
+  async function loginCookie(username: string, password: string): Promise<string> {
+    const res = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password }),
+    });
+    assert.equal(res.status, 200);
+    const cookie = res.headers.get("set-cookie");
+    if (!cookie) throw new Error("login did not set a cookie");
+    return cookie.split(";")[0];
+  }
+
+  it("returns 409 with the current character and still rejects the stale write", async () => {
+    const suffix = Date.now();
+    // The first user becomes a global admin, who would see private notes. Sink that slot.
+    await createUser(`conflict-admin-${suffix}`, "password-admin-1");
+    const dm = await createUser(`conflict-dm-${suffix}`, "password-dm-1");
+    const owner = await createUser(`conflict-owner-${suffix}`, "password-ow-1");
+    const campaign = await createCampaign(dm.id, "Conflict Camp");
+    await joinCampaignByInviteCode(owner.id, campaign.inviteCode);
+
+    const sheet = emptyDnd5eSheet();
+    sheet.privateNotes = "secret thought";
+    sheet.ac = 12;
+    const character = await createCharacter(owner.id, {
+      name: "Hero",
+      system: "dnd5e",
+      campaignId: campaign.id,
+      sheetData: sheet,
+    });
+    const saved = await updateCharacter(character.id, { hpCurrent: 7 });
+    assert.notEqual(saved.updatedAt, character.updatedAt);
+
+    const dmCookie = await loginCookie(`conflict-dm-${suffix}`, "password-dm-1");
+    const stale = await fetch(`${baseUrl}/api/characters/${character.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Cookie: dmCookie },
+      body: JSON.stringify({
+        hpCurrent: 3,
+        expectedUpdatedAt: character.updatedAt,
+      }),
+    });
+    assert.equal(stale.status, 409);
+    const body = (await stale.json()) as {
+      error: string;
+      character: { name: string; hpCurrent: number; updatedAt: string; sheetData: { privateNotes?: string; ac: number } };
+    };
+    assert.match(body.error, /modified elsewhere/);
+    assert.equal(body.character.hpCurrent, 7);
+    assert.equal(body.character.updatedAt, saved.updatedAt);
+    assert.equal(body.character.sheetData.ac, 12);
+    assert.equal(body.character.sheetData.privateNotes, "");
+
+    const stored = getCharacter(character.id);
+    assert.equal(stored?.hpCurrent, 7);
+
+    const retry = await fetch(`${baseUrl}/api/characters/${character.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Cookie: dmCookie },
+      body: JSON.stringify({ hpCurrent: 3, expectedUpdatedAt: body.character.updatedAt }),
+    });
+    assert.equal(retry.status, 200);
+    const retried = (await retry.json()) as { character: { hpCurrent: number } };
+    assert.equal(retried.character.hpCurrent, 3);
   });
 
   it("closes the test server", async () => {

@@ -142,8 +142,11 @@ import {
   SHEET_LAYOUT_IDS,
   sheetUiForClass,
 } from "shared";
+import { characterToDraft, draftsEqual, type CharacterDraft } from "shared";
 import { spellComponentMark, withSpellRules } from "shared/spell-rules";
 import * as charactersApi from "../../api/characters";
+import { bootCharacterDraft, normalizeDndDraft, type CharacterBoot } from "../../characterDraft";
+import { useCharacterConflict } from "../../hooks/useCharacterConflict";
 import { useDiceRoll } from "../../dice/DiceRollContext";
 import { useAuth } from "../../context/AuthContext";
 import { useCustomContent } from "../../hooks/useCustomContent";
@@ -158,6 +161,7 @@ import { WizardSpellbookPicker } from "./WizardSpellbookPicker";
 import { PrepareSpellsModal } from "./PrepareSpellsModal";
 import { FeatPickerModal } from "./FeatPickerModal";
 import { RollModeSelect } from "./RollModeSelect";
+import { InspirationToggle, UseInspirationCheckbox } from "./InspirationControls";
 import { ConditionEffectNotes, RollTags } from "./RollTags";
 import { WildShapePanel } from "./WildShapePanel";
 import { FamiliarPanel } from "./FamiliarPanel";
@@ -231,7 +235,12 @@ export function Dnd5eSheet({
   const { user } = useAuth();
   const { roll: diceRoll } = useDiceRoll();
   const isOwner = user?.id === character.ownerUserId;
-  const [sheet, setSheet] = useState<Dnd5eSheetData>(() => dnd5eSheetSchema.parse(character.sheetData ?? {}));
+  const bootRef = useRef<CharacterBoot | null>(null);
+  const [sheet, setSheet] = useState<Dnd5eSheetData>(() => {
+    const boot = bootCharacterDraft(character, normalizeDndDraft);
+    bootRef.current = boot;
+    return boot.draft.sheetData as Dnd5eSheetData;
+  });
   // #ui: effective layout = the character's pinned override if set, else its class archetype.
   const sheetUi = sheetUiForClass(sheet.class);
   const sheetLayout = SHEET_LAYOUTS[sheet.uiVariant !== "auto" ? sheet.uiVariant : sheetUi.layout];
@@ -241,9 +250,13 @@ export function Dnd5eSheet({
   const [combatSub, setCombatSub] = useState<"martial" | "magic">(
     () => SHEET_LAYOUTS[sheetUiForClass(sheet.class).layout].combatSubOrder[0],
   );
-  const [name, setName] = useState(character.name);
-  const [hpCurrent, setHpCurrent] = useState(character.hpCurrent != null ? String(character.hpCurrent) : "");
-  const [hpMax, setHpMax] = useState(character.hpMax != null ? String(character.hpMax) : "");
+  const [name, setName] = useState(() => bootRef.current?.draft.name ?? character.name);
+  const [hpCurrent, setHpCurrent] = useState(() =>
+    bootRef.current?.draft.hpCurrent != null ? String(bootRef.current.draft.hpCurrent) : "",
+  );
+  const [hpMax, setHpMax] = useState(() => (bootRef.current?.draft.hpMax != null ? String(bootRef.current.draft.hpMax) : ""));
+  const notesRef = useRef(bootRef.current?.draft.notes ?? null);
+  const backstoryRef = useRef(bootRef.current?.draft.backstory ?? null);
   // Damage resistances (#124) -- a local text buffer for the same reason hpCurrent/hpMax are:
   // an <input> whose value is a comma-joined array needs its own state, or a mid-typing comma
   // gets swallowed by the join/split round-trip on every keystroke.
@@ -306,6 +319,8 @@ export function Dnd5eSheet({
   // (#176). One selector rather than one per skill row, and it resets to normal after each roll
   // so a roll never silently inherits the previous one's mode.
   const [rollMode, setRollMode] = useState<RollMode>("normal");
+  // Sheet-level checks and saves. Weapon and spell attacks keep their own checkbox.
+  const [spendInspiration, setSpendInspiration] = useState(false);
 
   const {
     classes: customClasses,
@@ -622,6 +637,16 @@ export function Dnd5eSheet({
     }));
   }
 
+  function setInspirationGranted(next: boolean) {
+    if (!next) setSpendInspiration(false);
+    set("inspiration", next);
+  }
+
+  function spendInspirationToken() {
+    setSpendInspiration(false);
+    setSheet((prev) => (prev.inspiration ? { ...prev, inspiration: false } : prev));
+  }
+
   function toggleCondition(condition: Dnd5eCondition) {
     setSheet((prev) => ({
       ...prev,
@@ -637,7 +662,10 @@ export function Dnd5eSheet({
   // never do, since Bless (and buffs like it) affect only attack rolls and saving throws.
   async function rollCheck(key: string, bonus: number, label: string, context: D20Context, extraDice: string[] = []) {
     if (readOnly) return;
-    const resolved = resolveD20Modifier(conditionSourceFromSheet(sheet), context, rollMode);
+    const usingInspiration = sheet.inspiration && spendInspiration;
+    const resolved = resolveD20Modifier(conditionSourceFromSheet(sheet), context, rollMode, {
+      inspiration: usingInspiration,
+    });
     if (resolved.autoFail.length > 0) {
       setRollResults((prev) => ({ ...prev, [key]: resolved.tags.join(" · ") }));
       setRollMode("normal");
@@ -652,6 +680,7 @@ export function Dnd5eSheet({
       const note = resolved.tags.length > 0 ? ` (${resolved.tags.join(", ")})` : "";
       setRollResults((prev) => ({ ...prev, [key]: `${roll.breakdown}${note}` }));
       setRollMode("normal");
+      if (usingInspiration) spendInspirationToken();
     } catch (err) {
       setRollResults((prev) => ({ ...prev, [key]: err instanceof Error ? err.message : "Roll failed" }));
     }
@@ -661,13 +690,22 @@ export function Dnd5eSheet({
     setDeathSaveBusy(true);
     setError(null);
     try {
-      const resolved = resolveD20Modifier(conditionSourceFromSheet(sheet), { kind: "death" }, rollMode);
+      const usingInspiration = sheet.inspiration && spendInspiration;
+      const resolved = resolveD20Modifier(conditionSourceFromSheet(sheet), { kind: "death" }, rollMode, {
+        inspiration: usingInspiration,
+      });
+      if (resolved.autoFail.length > 0) {
+        setRollMode("normal");
+        setDeathSaveMessage(resolved.tags.join(" · "));
+        return;
+      }
       const roll = await diceRoll(
         character.campaignId,
         d20Formula(resolved.mode, 0),
         withRollReason("Death save", resolved.tags),
       );
       setRollMode("normal");
+      if (usingInspiration) spendInspirationToken();
       const why = resolved.tags.length > 0 ? ` (${resolved.tags.join(", ")})` : "";
       // naturalD20() rather than roll.total directly (#141) -- coincidentally the same value for
       // this bare "1d20" formula, but one definition of "natural" now covers every roll, not just
@@ -1143,7 +1181,10 @@ export function Dnd5eSheet({
     const damage = damageOverride ?? (Number(concentrationDamage) || 0);
     const dc = concentrationSaveDC(damage);
     const bonus = abilityModifier(effectiveAbilityScore(sheet, "con")) + (sheet.saveProficiencies.includes("con") ? pb : 0);
-    const resolved = resolveD20Modifier(conditionSourceFromSheet(sheet), { kind: "save", ability: "con" }, rollMode);
+    const usingInspiration = sheet.inspiration && spendInspiration;
+    const resolved = resolveD20Modifier(conditionSourceFromSheet(sheet), { kind: "save", ability: "con" }, rollMode, {
+      inspiration: usingInspiration,
+    });
     setConcentrationBusy(true);
     if (resolved.autoFail.length > 0) {
       setRollMode("normal");
@@ -1158,6 +1199,7 @@ export function Dnd5eSheet({
         withRollReason(`Concentration save (DC ${dc})`, resolved.tags),
       );
       setRollMode("normal");
+      if (usingInspiration) spendInspirationToken();
       const why = resolved.tags.length > 0 ? ` (${resolved.tags.join(", ")})` : "";
       if (roll.total >= dc) {
         setConcentrationDamage("");
@@ -1355,7 +1397,48 @@ export function Dnd5eSheet({
   const updatedAtRef = useRef(character.updatedAt);
   updatedAtRef.current = character.updatedAt;
 
+  function currentDraft(): CharacterDraft {
+    return normalizeDndDraft({
+      name: nameRef.current,
+      hpCurrent: hpCurrentRef.current === "" ? null : Number(hpCurrentRef.current),
+      hpMax: hpMaxRef.current === "" ? null : Number(hpMaxRef.current),
+      notes: notesRef.current,
+      backstory: backstoryRef.current,
+      sheetData: sheetRef.current,
+    });
+  }
+
+  function applyDndDraft(draft: CharacterDraft) {
+    const parsed = dnd5eSheetSchema.parse(draft.sheetData ?? {});
+    notesRef.current = draft.notes;
+    backstoryRef.current = draft.backstory;
+    sheetRef.current = parsed;
+    nameRef.current = draft.name;
+    hpCurrentRef.current = draft.hpCurrent == null ? "" : String(draft.hpCurrent);
+    hpMaxRef.current = draft.hpMax == null ? "" : String(draft.hpMax);
+    setName(draft.name);
+    setHpCurrent(hpCurrentRef.current);
+    setHpMax(hpMaxRef.current);
+    setSheet(parsed);
+    setResistancesText(parsed.damageResistances.join(", "));
+  }
+
+  const conflict = useCharacterConflict({
+    character,
+    readOnly,
+    normalize: normalizeDndDraft,
+    getLocalDraft: currentDraft,
+    applyDraft: applyDndDraft,
+    onSaved,
+    initialConflict: bootRef.current?.pending ?? null,
+  });
+
+  function sheetIsDirty() {
+    return !draftsEqual(currentDraft(), normalizeDndDraft(characterToDraft(character)));
+  }
+
   async function persist() {
+    if (conflict.isBlocking()) return;
     if (saveInFlightRef.current) {
       pendingSaveRef.current = true;
       return;
@@ -1364,44 +1447,66 @@ export function Dnd5eSheet({
     setAutosaveStatus("saving");
     setAutosaveError(null);
     try {
-      const updated = await charactersApi.updateCharacter(character.id, {
+      const updated = await conflict.saveFields({
         name: nameRef.current,
         hpCurrent: hpCurrentRef.current === "" ? null : Number(hpCurrentRef.current),
         hpMax: hpMaxRef.current === "" ? null : Number(hpMaxRef.current),
         sheetData: sheetRef.current,
         expectedUpdatedAt: updatedAtRef.current,
       });
+      if (!updated) {
+        pendingSaveRef.current = false;
+        setAutosaveError("This character was edited elsewhere");
+        setAutosaveStatus("error");
+        return;
+      }
       updatedAtRef.current = updated.updatedAt;
       onSaved(updated);
       setAutosaveStatus("saved");
     } catch (err) {
-      if (err instanceof charactersApi.ApiError && err.status === 409) {
-        setAutosaveError("Sheet changed elsewhere — reload the page to continue editing");
-      } else {
-        setAutosaveError(err instanceof Error ? err.message : "Save failed");
-      }
+      setAutosaveError(err instanceof Error ? err.message : "Save failed");
       setAutosaveStatus("error");
     } finally {
       saveInFlightRef.current = false;
-      if (pendingSaveRef.current) {
+      if (pendingSaveRef.current && !conflict.isBlocking()) {
         pendingSaveRef.current = false;
-        persist();
+        void persist();
       }
     }
   }
 
-  // Debounced auto-save: ~1s after the last change to any of these, persist the whole sheet.
-  // Skips the initial mount (nothing to save yet) and re-arms the timer on every further change.
+  // A backstory or portrait save moves `character` without an edit. Re-pin notes and the stash
+  // base to that revision so the next reload doesn't treat the player's own save as a conflict.
   useEffect(() => {
+    if (readOnly || conflict.isBlocking()) return;
+    notesRef.current = character.notes?.trim() ? character.notes : null;
+    backstoryRef.current = character.backstory?.trim() ? character.backstory : null;
+    conflict.remember();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [character, readOnly]);
+
+  // Debounced auto-save. A conflict pauses the PATCH until the player chooses; the draft is
+  // stashed locally first so a reload still has it. The first mount persists only when a stash
+  // restored edits the server doesn't have yet.
+  useEffect(() => {
+    if (readOnly) return;
+    conflict.remember();
+    const dirty = sheetIsDirty();
     if (!mountedRef.current) {
       mountedRef.current = true;
+      if (dirty && !conflict.isBlocking()) void persist();
       return;
     }
-    if (readOnly) return;
+    if (conflict.isBlocking() || !dirty) {
+      if (!dirty && !conflict.isBlocking()) {
+        setAutosaveStatus((status) => (status === "pending" || status === "error" ? "saved" : status));
+      }
+      return;
+    }
     setAutosaveStatus("pending");
     const t = setTimeout(() => {
       pendingTimeoutRef.current = null;
-      persist();
+      void persist();
     }, 1000);
     pendingTimeoutRef.current = t;
     return () => clearTimeout(t);
@@ -1428,12 +1533,19 @@ export function Dnd5eSheet({
   async function reactivate() {
     setStatusBusy(true);
     setError(null);
+    const next = { ...sheetRef.current, status: "active" as const, statusChangedAt: null };
+    sheetRef.current = next;
+    setSheet(next);
     try {
-      const updated = await charactersApi.updateCharacter(character.id, {
-        sheetData: { ...sheet, status: "active", statusChangedAt: null },
-        expectedUpdatedAt: character.updatedAt,
+      const updated = await conflict.saveFields({
+        sheetData: next,
+        expectedUpdatedAt: updatedAtRef.current,
       });
-      setSheet((prev) => ({ ...prev, status: "active", statusChangedAt: null }));
+      if (!updated) {
+        setError("This character was edited elsewhere — choose which version to keep.");
+        return;
+      }
+      updatedAtRef.current = updated.updatedAt;
       onSaved(updated);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Reactivate failed");
@@ -1490,7 +1602,19 @@ export function Dnd5eSheet({
   const speedAdjust = movementAdjustment(conditionRoll);
   const storedHpMax = hpMax !== "" ? Number(hpMax) : computeHpMax(sheet);
   const hpAdjust = adjustHpMax(Number.isFinite(storedHpMax) ? storedHpMax : 0, sheet.exhaustionLevel);
-  const tagsFor = (context: D20Context) => resolveD20Modifier(conditionRoll, context, rollMode).tags;
+  const usingSheetInspiration = sheet.inspiration && spendInspiration;
+  const tagsFor = (context: D20Context) =>
+    resolveD20Modifier(conditionRoll, context, rollMode, { inspiration: usingSheetInspiration }).tags;
+  function sheetRollMode(label: string) {
+    return (
+      <span style={{ display: "inline-flex", gap: "0.45rem", alignItems: "center", flexWrap: "wrap" }}>
+        <RollModeSelect value={rollMode} onChange={setRollMode} label={label} />
+        {sheet.inspiration && (
+          <UseInspirationCheckbox checked={spendInspiration} onChange={setSpendInspiration} />
+        )}
+      </span>
+    );
+  }
   // Roll20 keeps the classic martial block on screen even off the Combat tab. The default
   // layout only mounts it while Combat is open, then pulls attacks or spells up under the
   // abilities so the things you roll stay above the editors.
@@ -1679,6 +1803,12 @@ export function Dnd5eSheet({
             </p>
           </div>
           <div className="plate__stats">
+            <InspirationToggle
+              variant="stat"
+              value={sheet.inspiration}
+              disabled={readOnly}
+              onChange={setInspirationGranted}
+            />
             <div className="stat-cell">
               <span className="stat-cell__badge">{effectiveAC(sheet)}</span>
               <span className="stat-cell__label">AC</span>
@@ -2365,6 +2495,8 @@ export function Dnd5eSheet({
                       extraCritDice={totalExtraCritDice}
                       optionalModifiers={featOptionalAttackModifiers(sheet)}
                       conditionSource={conditionRoll}
+                      inspirationAvailable={sheet.inspiration}
+                      onSpendInspiration={spendInspirationToken}
                     />
                   )}
                   <small style={{ color: "var(--text-muted)" }}>{atk.damageDice || ""}</small>
@@ -2394,7 +2526,7 @@ export function Dnd5eSheet({
                 <div className="r20-panel">
                   <h3 className="r20-panel__title">Actions &amp; Effects</h3>
                   <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                    <RollModeSelect value={rollMode} onChange={setRollMode} label="Next d20 roll:" />
+                    {sheetRollMode("Next d20 roll:")}
                     <button type="button" onClick={shortRest} disabled={restBusy || sheet.hitDiceAvailable < 1}>Short rest</button>
                     <button type="button" onClick={longRest}>Long rest</button>
                   </div>
@@ -2655,6 +2787,12 @@ export function Dnd5eSheet({
               )}
             </div>
             <div className="table-vitals__stats">
+              <InspirationToggle
+                variant="vital"
+                value={sheet.inspiration}
+                disabled={readOnly}
+                onChange={setInspirationGranted}
+              />
               <div className="vital" title={acBreakdownText(sheet) ?? undefined}>
                 <span className="vital__value">{effectiveAC(sheet)}</span>
                 <span className="vital__label">Armor</span>
@@ -2688,7 +2826,7 @@ export function Dnd5eSheet({
         )}
         {playSheet && !readOnly && (
           <div className="table-rollmode">
-            <RollModeSelect value={rollMode} onChange={setRollMode} label="Next check or save:" />
+            {sheetRollMode("Next check or save:")}
             <p className="table-hint">Tap a modifier or a skill to roll. That choice applies once, then clears, and cancels any opposing advantage or disadvantage from conditions.</p>
           </div>
         )}
@@ -2901,7 +3039,7 @@ export function Dnd5eSheet({
             <div style={{ marginBottom: "0.4rem" }}>
               {/* Applies to the next check/save/death save rolled from this sheet, then resets.
                   Attack and spell surfaces carry their own selector (#176). */}
-              <RollModeSelect value={rollMode} onChange={setRollMode} label="Next d20 roll:" />
+              {sheetRollMode("Next d20 roll:")}
             </div>
           )}
           <div className="play-fields">
@@ -3496,6 +3634,8 @@ export function Dnd5eSheet({
                 extraCritDice={totalExtraCritDice}
                 optionalModifiers={featOptionalAttackModifiers(sheet)}
                 conditionSource={conditionRoll}
+                inspirationAvailable={sheet.inspiration && !readOnly}
+                onSpendInspiration={spendInspirationToken}
                 onHit={() =>
                   setSheet((prev) => ({
                     ...prev,
@@ -3854,6 +3994,8 @@ export function Dnd5eSheet({
                     type: e.damageType,
                   }))}
                   conditionSource={conditionRoll}
+                  inspirationAvailable={sheet.inspiration && !readOnly}
+                  onSpendInspiration={spendInspirationToken}
                 />
               ) : (
                 srdSpell &&
@@ -3864,6 +4006,8 @@ export function Dnd5eSheet({
                     spellAttackBonus={effectiveAtkBonus}
                     campaignId={character.campaignId}
                     conditionSource={conditionRoll}
+                    inspirationAvailable={sheet.inspiration && !readOnly}
+                    onSpendInspiration={spendInspirationToken}
                     ritualOnly={!preparedOrCantrip}
                     consumesSlot={consumesSlot}
                     hasSlot={hasSlot}
@@ -4832,13 +4976,16 @@ export function Dnd5eSheet({
           {autosaveStatus === "saving" && <span style={{ color: "var(--text-muted)" }}>Saving…</span>}
           {autosaveStatus === "pending" && <span style={{ color: "var(--text-muted)" }}>Unsaved changes…</span>}
           {autosaveStatus === "saved" && <span style={{ color: "var(--success)" }}>All changes saved ✓</span>}
-          {autosaveStatus === "error" && (
+          {autosaveStatus === "error" && !conflict.blocking && (
             <span style={{ color: "var(--danger)" }}>
               Save failed{autosaveError ? `: ${autosaveError}` : ""} —{" "}
-              <button type="button" onClick={persist}>
+              <button type="button" onClick={() => void persist()}>
                 Retry
               </button>
             </span>
+          )}
+          {conflict.blocking && (
+            <span style={{ color: "var(--danger)" }}>This character was edited elsewhere — choose which version to keep.</span>
           )}
         </div>
       )}
@@ -4849,6 +4996,7 @@ export function Dnd5eSheet({
       </div>
       </>)}
       </fieldset>
+      {conflict.dialog}
     </div>
   );
 }

@@ -1,8 +1,9 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ConditionSource, DiceRoll, RollMode } from "shared";
 import { naturalD20, critFormula, critDamageFormula, d20Formula, resolveD20Modifier, withRollReason } from "shared";
 import { RollModeSelect } from "./RollModeSelect";
 import { RollTags } from "./RollTags";
+import { UseInspirationCheckbox } from "./InspirationControls";
 import { useDiceRoll } from "../../dice/DiceRollContext";
 
 type Phase = "idle" | "rolling" | "done";
@@ -44,6 +45,8 @@ export function AttackRollControl({
   optionalModifiers = [],
   onHit,
   conditionSource,
+  inspirationAvailable = false,
+  onSpendInspiration,
 }: {
   name: string;
   attackBonus: number;
@@ -66,6 +69,10 @@ export function AttackRollControl({
   onHit?: () => void;
   /** Active conditions, exhaustion, and armor. Omitted for creatures that don't use the PC sheet. */
   conditionSource?: ConditionSource;
+  /** The character currently holds DM-granted Inspiration. */
+  inspirationAvailable?: boolean;
+  /** Called after the attack d20 is rolled with Inspiration. The sheet clears the token. */
+  onSpendInspiration?: () => void;
 }) {
   const { session, setSessionActions } = useDiceRoll();
   const [phase, setPhase] = useState<Phase>("idle");
@@ -76,7 +83,20 @@ export function AttackRollControl({
   const [checkedModifiers, setCheckedModifiers] = useState<Set<string>>(new Set());
   // Same per-roll scoping as checkedModifiers: a fresh mount never inherits the last roll's mode.
   const [rollMode, setRollMode] = useState<RollMode>("normal");
-  const attackMod = conditionSource ? resolveD20Modifier(conditionSource, { kind: "attack" }, rollMode) : null;
+  const [spendInspiration, setSpendInspiration] = useState(false);
+  useEffect(() => {
+    if (!inspirationAvailable) setSpendInspiration(false);
+  }, [inspirationAvailable]);
+  const spending = inspirationAvailable && spendInspiration;
+  const attackMod =
+    conditionSource || spending
+      ? resolveD20Modifier(
+          conditionSource ?? { conditions: [], exhaustionLevel: 0 },
+          { kind: "attack" },
+          rollMode,
+          { inspiration: spending },
+        )
+      : null;
   const attackMode = attackMod?.mode ?? rollMode;
   const activeModifiers = optionalModifiers.filter((m) => checkedModifiers.has(m.id));
   const activePenalty = activeModifiers.reduce((sum, m) => sum + m.attackPenalty, 0);
@@ -122,6 +142,10 @@ export function AttackRollControl({
           formula,
           withRollReason(`${name || "Attack"} attack roll`, attackMod?.tags ?? []),
         );
+        if (spending) {
+          setSpendInspiration(false);
+          onSpendInspiration?.();
+        }
 
         if (!damageDice) {
           setPhase("done");
@@ -179,6 +203,9 @@ export function AttackRollControl({
       </button>
       {" "}
       <RollModeSelect value={rollMode} onChange={setRollMode} />
+      {inspirationAvailable && (
+        <UseInspirationCheckbox checked={spendInspiration} onChange={setSpendInspiration} />
+      )}
       {attackMod && <RollTags tags={attackMod.tags} />}
       {error && <span style={{ color: "var(--danger)", marginLeft: "0.5rem" }}>{error}</span>}
       {damageType && <small style={{ marginLeft: "0.5rem", color: "var(--text-dim)" }}>({damageType})</small>}
