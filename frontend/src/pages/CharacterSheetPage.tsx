@@ -33,13 +33,17 @@ function loadViewMode(): Dnd5eViewMode {
 export function CharacterSheetPage({
   characterId,
   onBack,
+  onDuplicated,
 }: {
   characterId: number;
   onBack: () => void;
+  onDuplicated: (characterId: number) => void;
 }) {
   const { user } = useAuth();
   const [character, setCharacter] = useState<Character | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [transferError, setTransferError] = useState<string | null>(null);
+  const [transferBusy, setTransferBusy] = useState(false);
   const [viewMode, setViewMode] = useState<Dnd5eViewMode>(loadViewMode);
 
   function refresh() {
@@ -69,7 +73,31 @@ export function CharacterSheetPage({
     (character.sheetData as Partial<Dnd5eSheetData>).status !== "active";
 
   const isDnd5e = character.system === "dnd5e";
+  const traditional = isDnd5e && viewMode === "sheet";
   const showPrivateNotes = user?.id === character.ownerUserId || user?.role === "admin";
+
+  async function runTransfer(action: () => Promise<void>) {
+    setTransferError(null);
+    setTransferBusy(true);
+    try {
+      await action();
+    } catch (err) {
+      setTransferError(err instanceof Error ? err.message : "Something went wrong");
+    } finally {
+      setTransferBusy(false);
+    }
+  }
+
+  function exportThisCharacter() {
+    return runTransfer(() => charactersApi.downloadCharacterExport(characterId));
+  }
+
+  function duplicateThisCharacter() {
+    return runTransfer(async () => {
+      const copy = await charactersApi.duplicateCharacter(characterId);
+      onDuplicated(copy.id);
+    });
+  }
 
   return (
     <div className="page sheet-page">
@@ -97,7 +125,34 @@ export function CharacterSheetPage({
             </button>
           </span>
         )}
+        {!traditional && (
+          <span style={{ marginLeft: "auto", display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="btn"
+              disabled={transferBusy}
+              title="Download this character as a JSON file"
+              onClick={exportThisCharacter}
+            >
+              Export
+            </button>
+            <button
+              type="button"
+              className="btn"
+              disabled={transferBusy}
+              title="Save a copy you can edit without changing this character"
+              onClick={duplicateThisCharacter}
+            >
+              Duplicate
+            </button>
+          </span>
+        )}
       </div>
+      {transferError && (
+        <p className="no-print form-error" style={{ whiteSpace: "pre-wrap" }}>
+          {transferError}
+        </p>
+      )}
       {showPrivateNotes && <AiStudioPanel character={character} onBackstorySaved={setCharacter} />}
       {readOnly && viewMode === "edit" && (
         <p className="no-print banner-note">
@@ -107,7 +162,13 @@ export function CharacterSheetPage({
       <Suspense fallback={<p>Loading sheet…</p>}>
         {isDnd5e ? (
           viewMode === "sheet" ? (
-            <TraditionalDnd5eSheet character={character} showPrivateNotes={!!showPrivateNotes} />
+            <TraditionalDnd5eSheet
+              character={character}
+              showPrivateNotes={!!showPrivateNotes}
+              transferBusy={transferBusy}
+              onExport={exportThisCharacter}
+              onDuplicate={duplicateThisCharacter}
+            />
           ) : (
             <Dnd5eSheet character={character} onSaved={setCharacter} readOnly={readOnly} />
           )

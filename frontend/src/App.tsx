@@ -163,7 +163,13 @@ function App() {
           />
         )}
         {shown.name === "character" && (
-          <CharacterSheetPage characterId={shown.characterId} onBack={() => retreat(shown.back)} />
+          <CharacterSheetPage
+            characterId={shown.characterId}
+            onBack={() => retreat(shown.back)}
+            onDuplicated={(characterId) =>
+              openView({ name: "character", characterId, back: shown.back })
+            }
+          />
         )}
         {shown.name === "create-character" && (
           <CharacterCreationWizard
