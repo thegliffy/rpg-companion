@@ -1,4 +1,4 @@
-import type { CustomContent, CustomContentType, CustomContentSystem, ImportCustomContentResult, DuplicateContentPair } from "shared";
+import type { BookSource, CustomContent, CustomContentType, CustomContentSystem, ImportCustomContentResult, DuplicateContentPair } from "shared";
 
 async function parseOrThrow(res: Response) {
   if (!res.ok) {
@@ -45,11 +45,12 @@ export async function createCustomContent(
   system: CustomContentSystem,
   name: string,
   data: unknown,
+  bookSource?: BookSource,
 ): Promise<CustomContent> {
   const res = await fetch("/api/custom-content", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ type, system, name, data }),
+    body: JSON.stringify({ type, system, name, data, ...(bookSource ? { bookSource } : {}) }),
   });
   const body = await parseOrThrow(res);
   return body.item;

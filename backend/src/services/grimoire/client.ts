@@ -145,6 +145,27 @@ export class GrimoireClient {
     return this.get<unknown>("/api/rulesets").then(normalizeRulesets);
   }
 
+  /** Full-text page search. `q` is 2–200 characters, the range Grimoire accepts. */
+  search(query: string, limit = 8): Promise<unknown> {
+    const params = new URLSearchParams();
+    params.set("q", query.slice(0, 200));
+    params.set("limit", String(Math.min(50, Math.max(1, limit))));
+    return this.get<unknown>(`/api/search?${params.toString()}`);
+  }
+
+  /** Plain text of one page. Grimoire returns `{ text }` from the FTS index or a live extract. */
+  pageText(bookId: string, page: number): Promise<unknown> {
+    const id = assertPathToken(bookId, "Book");
+    if (!Number.isInteger(page) || page < 1 || page > 1_000_000) {
+      throw new GrimoireHttpError("Page numbers start at 1.", 400);
+    }
+    return this.get<unknown>(`/api/books/${id}/page/${page}/text`);
+  }
+
+  listBooks(): Promise<unknown> {
+    return this.get<unknown>("/api/books?limit=200&sort=title&order=asc");
+  }
+
   rulesetEntries(rulesetId: string, contentType?: string): Promise<GrimoireEntry[]> {
     const id = assertPathToken(rulesetId, "Ruleset");
     const params = new URLSearchParams();

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { CustomContent, Dnd5eSheetData } from "shared";
-import { SRD_SPELLS, DND5E_CLASSES, casterTypeForClass, maxPreparableSpellLevel, customSpellToSrdShape } from "shared";
+import { SRD_SPELLS, DND5E_CLASSES, casterTypeForClass, maxPreparableSpellLevel, customSpellToSrdShape, bookSourceForId } from "shared";
+import { LookUpInBooks, ViewInBookLink } from "../BookCitations";
 import { modalOverlay as overlayStyle, modalDialog } from "../../styles";
 import { SpellRulesText } from "./SpellRulesText";
 const dialogStyle = { ...modalDialog, width: "min(720px, 94vw)" };
@@ -145,6 +146,8 @@ export function SpellPickerModal({
                   </span>
                   <small className="spell-pick__school">{s.school}</small>
                 </label>
+                <LookUpInBooks query={s.name} />
+                <ViewInBookLink source={bookSourceForId(customSpells, s.id)} />
                 <SpellRulesText spell={s} mode="picker" />
               </div>
             ))}

@@ -90,6 +90,8 @@ export interface CustomContent {
   data: unknown;
   /** Generated art filename (same storage dir as character portraits); null/absent when none. */
   imageFilename?: string | null;
+  /** Book page this entry was imported from, when it came out of the owner's library. */
+  bookSource?: import("./systems/book-source.js").BookSource | null;
   status: CustomContentStatus;
   approvedByUserId: number | null;
   approvedAt: string | null;
@@ -201,6 +203,7 @@ export interface AdminContentSummary {
   approvedByUserId: number | null;
   approvedAt: string | null;
   createdAt: string;
+  bookSource?: import("./systems/book-source.js").BookSource | null;
 }
 
 // A candidate near-duplicate pair (dedup admin tool) -- flagged by name similarity and/or

@@ -43,7 +43,14 @@ group at all — campaigns are an optional social layer on top of personal tools
 - **Frontend**: React 19 + TypeScript + Vite (SPA).
 - **Shared**: Zod schemas + a system-plugin architecture shared by both ends.
 - **AI layer** (opt-in): pluggable OpenAI-compatible LLM backends + ComfyUI for image generation,
-  configured by admins from the Settings tab with live connection tests.
+  configured by admins from the Settings tab with live connection tests. The same model can
+  search the owner's own books through Grimoire and import a page into custom content.
+- **Your books** (opt-in): an admin points the app at a self-hosted
+  [Grimoire](https://github.com/hunter-read/grimoire) library. DMs can search pages, ask a
+  question answered only from those pages (each claim links back to the page), and extract a
+  monster, spell, item, or feat into custom content after reviewing it. Spell lists, the
+  bestiary, the encounter generator, and initiative can open the same search, and an imported
+  entry keeps a "View in book" link. Nothing here appears until Grimoire is saved.
 - **Packaging**: Docker / docker-compose; the published image runs on Node 22.
 
 ## Development
@@ -98,12 +105,86 @@ Everything under `/api/*` speaks JSON. Two ways to authenticate:
 | /api/custom-content | Homebrew races/subraces/classes/subclasses/backgrounds/feats/spells/items/monsters/deities/languages — CRUD, JSON pack import, admin approval |
 | `/api/tokens` | Manage your own API tokens (session auth only — a token can't mint or list its own successors) |
 | `/api/admin` | User/content/character management (admin role only) |
+| `/api/library` | Search the owner's Grimoire books, ask a cited question, and extract a reviewed draft (Grimoire must be configured) |
 | `/api/shared/characters/:token` | Public, unauthenticated read-only character view behind a share link |
 | `/api/health` | Liveness + DB check |
 
 There's no separate API reference document — request/response shapes live in the route handlers
 (`backend/src/routes/`) and the Zod schemas in `shared/src/`, which both the frontend and backend
 validate every request/response against, so the schemas are the source of truth for exact payloads.
+
+## Books and a local model
+
+Both pieces are optional. Search, "In my books", and import stay hidden or disabled until an
+admin saves a Grimoire URL and API key. Questions and extraction also need a model.
+
+### Grimoire
+
+1. In Grimoire, create an API key (Settings → Connections → API Keys) with **Search: Read** and
+   **Books: Read**. Content-pack permissions are only for the separate "Import from Grimoire"
+   compendium tool. A library of PDFs, including scans that Grimoire OCRs, is enough — this
+   feature reads page text, not content packs.
+2. In this app, open **Admin → Settings**, set the Grimoire URL (for example
+   `http://grimoire.local:9481`) and paste the `grim_…` key. The key is stored on the server
+   and sent only as `X-API-Key`. It is never returned to the browser.
+3. Page links open Grimoire's reader at `/library/book/{id}?page={n}` — the same URL Grimoire's
+   own search hits use (v1.12.0). You need to be signed into Grimoire in that browser. The
+   reader does not accept a text-highlight or selection anchor, so the match is highlighted in
+   this app's snippet and the link opens the page.
+
+### Open WebUI, Ollama, or any OpenAI-compatible server
+
+The base URL is the prefix in front of `/chat/completions` and `/models`:
+
+| Server | Base URL |
+|---|---|
+| Open WebUI | `https://chat.example/api` |
+| Ollama | `http://host:11434/v1` |
+
+1. In Open WebUI, open Settings → Account and create an API key.
+2. In **Admin → Settings**, enter the base URL and the key (or leave the key blank for an
+   Ollama server with no auth). Click **Load models**, pick one, **Save**, then **Test
+   connections**. The test uses the saved settings, not unsaved form text.
+3. HTTP basic auth, when a reverse proxy sits in front of the model:
+   - **API key only (preferred for Open WebUI).** Exempt `/api/` from basic auth in the proxy
+     and enter only the API key here. The website can stay behind the password; the API key is
+     the credential for `/api`. Requests send `Authorization: Bearer …`.
+   - **Basic auth only.** For Ollama, or Open WebUI with its own accounts off, enter the
+     username and password and leave the API key blank. Requests send `Authorization: Basic …`.
+   - **Both.** A proxy that requires basic auth consumes the `Authorization` header, so the
+     bearer token cannot use it too. This app then sends the password as
+     `Authorization: Basic …` and the API key as `X-LLM-Authorization: Bearer …`. After the
+     proxy accepts the password it has to copy that header onward, for example in nginx:
+
+     ```nginx
+     proxy_set_header Authorization $http_x_llm_authorization;
+     ```
+
+     Put that only on the location that has already checked basic auth. If you can exempt
+     `/api/` instead, do that and use the API key on its own.
+
+Secrets are write-only. A blank key or password field keeps the saved value; **Remove API key**
+and **Remove basic password** clear them. Clearing a value stores an empty secret, so an
+environment variable does not fill back in. `AI_LLM_URL`, `AI_LLM_MODEL`, `AI_LLM_API_KEY`,
+`AI_LLM_BASIC_USER`, and `AI_LLM_BASIC_PASSWORD` are the defaults until an admin saves.
+
+### What the model is allowed to do
+
+Search returns at most 8 pages. A question is answered from at most 3 of those, each clipped to
+about 1,200 characters, so a small local context window can hold them. Import reads at most 3
+pages. The model is told to answer only from that text and to say "The pages I checked do not
+contain that." when it doesn't. Every claim is cited as `[1]`, and those numbers are turned into
+links to the pages that were actually fetched — the model cannot supply its own URL.
+
+Import (monster, spell, magic item, or feat/class feature) returns a draft. The review form
+checks it against the custom-content schema. Unknown fields are dropped, numeric strings such as
+`"1/4"` are coerced, and text that is too long is trimmed. Prose that is not JSON is rejected.
+Nothing is written until **Save to custom content**.
+
+Planning a question waits up to 45 seconds. The answer stream waits up to 3 minutes, and an
+extract waits up to 2 minutes. A timeout is reported; it does not save anything. If the model
+cannot call tools, the app asks for JSON queries and, if that fails, searches a few keywords
+from the question.
 
 ## Production / deployment
 

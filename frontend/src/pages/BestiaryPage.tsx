@@ -96,7 +96,10 @@ export function BestiaryPage({
         </div>
 
         {selected ? (
-          <MonsterStatblock monster={selected} />
+          <MonsterStatblock
+            monster={selected}
+            bookSource={customMonsters.find((monster) => `custom-${monster.id}` === selected.id)?.bookSource}
+          />
         ) : (
           <div style={cardRaised}>
             <p className="lede">Select a monster to view its stat block.</p>

@@ -8,6 +8,7 @@ import { InitiativeTracker } from "../components/InitiativeTracker";
 import { DiceRoller } from "../components/DiceRoller";
 import { NpcSection } from "../components/NpcSection";
 import { ShopSection } from "../components/ShopSection";
+import { BooksPanel } from "../components/BooksPanel";
 
 export function CampaignDashboard({
   campaignId,
@@ -15,12 +16,14 @@ export function CampaignDashboard({
   onOpenCharacter,
   onCreateCharacter,
   onOpenMonster,
+  onOpenContent,
 }: {
   campaignId: number;
   onBack: () => void;
   onOpenCharacter: (id: number) => void;
   onCreateCharacter: () => void;
   onOpenMonster?: (monsterId: string) => void;
+  onOpenContent?: () => void;
 }) {
   const { user } = useAuth();
   const [campaign, setCampaign] = useState<CampaignDetail | null>(null);
@@ -98,6 +101,12 @@ export function CampaignDashboard({
         <InitiativeTracker campaignId={campaignId} role={campaign.role} onOpenMonster={onOpenMonster} />
       )}
       {user && <DiceRoller campaignId={campaignId} role={campaign.role} />}
+      {user && (campaign.role === "dm" || user.role === "admin") && (
+        <section className="panel" style={{ marginTop: "1rem" }}>
+          <h2 className="panel__title">My books</h2>
+          <BooksPanel onImport={onOpenContent} />
+        </section>
+      )}
       {user && campaign.role === "dm" && <NpcSection campaignId={campaignId} />}
       {user && <ShopSection campaignId={campaignId} currentUserId={user.id} role={campaign.role} />}
       {user && <NotesSection campaignId={campaignId} currentUserId={user.id} role={campaign.role} />}

@@ -6,7 +6,7 @@ import {
   customContentDataSchemaFor as dataSchemaFor,
   CUSTOM_CONTENT_TYPES_BY_SYSTEM,
 } from "shared";
-import type { CustomContentType } from "shared";
+import type { BookSource, CustomContentType } from "shared";
 import { requireAuth, requireGlobalRole, requireAdmin } from "../middleware/auth.js";
 import { requireCustomContentOwnerOrManager } from "../middleware/customContent.js";
 import { describeSchemaIssues } from "../lib/schemaErrors.js";
@@ -82,6 +82,7 @@ customContentRouter.post("/", requireGlobalRole("dm", "admin"), async (req, res)
     parsed.data.system,
     parsed.data.name,
     dataParsed.data,
+    parsed.data.bookSource,
   );
   res.status(201).json({ item: getCustomContent(created.id) });
 });
@@ -113,7 +114,8 @@ customContentRouter.patch("/:id", requireCustomContentOwnerOrManager, async (req
     return;
   }
 
-  const updates: { name?: string; data?: unknown } = { name: parsed.data.name };
+  const updates: { name?: string; data?: unknown; bookSource?: BookSource | null } = { name: parsed.data.name };
+  if (parsed.data.bookSource !== undefined) updates.bookSource = parsed.data.bookSource;
   if (parsed.data.data !== undefined) {
     const patchSchema = dataSchemaFor(req.customContentRow!.type as CustomContentType);
     const dataParsed = patchSchema.safeParse(parsed.data.data);
