@@ -53,12 +53,18 @@ function rulesForListedSpell(spell: { srdId?: string }, customSpells: CustomCont
 export function TraditionalDnd5eSheet({
   character,
   showPrivateNotes,
+  onExport,
+  onDuplicate,
+  transferBusy = false,
   readOnly = false,
   onSaved,
 }: {
   character: Character;
   /** When false, omit private notes (DM viewing someone else's sheet). */
   showPrivateNotes: boolean;
+  onExport?: () => void;
+  onDuplicate?: () => void;
+  transferBusy?: boolean;
   readOnly?: boolean;
   onSaved?: (character: Character) => void;
 }) {
@@ -122,6 +128,16 @@ export function TraditionalDnd5eSheet({
         <button type="button" onClick={() => window.print()}>
           Print
         </button>
+        {onExport && (
+          <button type="button" disabled={transferBusy} onClick={onExport}>
+            Export
+          </button>
+        )}
+        {onDuplicate && (
+          <button type="button" disabled={transferBusy} title="Save a copy you can edit without changing this character" onClick={onDuplicate}>
+            Duplicate
+          </button>
+        )}
       </div>
 
       <header className="ts-panel ts-header">

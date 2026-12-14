@@ -1,7 +1,16 @@
 import { Router } from "express";
 import multer from "multer";
 import fs from "node:fs";
-import { createCharacterSchema, updateCharacterSchema, attachCharacterSchema, SYSTEMS, conditionTags } from "shared";
+import {
+  createCharacterSchema,
+  updateCharacterSchema,
+  attachCharacterSchema,
+  SYSTEMS,
+  conditionTags,
+  buildCharacterExport,
+  characterExportFilename,
+  importCharacterExport,
+} from "shared";
 import type { Dnd5eSheetData } from "shared";
 import { requireAuth } from "../middleware/auth.js";
 import {
@@ -21,6 +30,7 @@ import {
   revokeShareToken,
   getShareToken,
   redactPrivateNotesIfNotOwner,
+  duplicateCharacter,
   CharacterConflictError,
 } from "../services/characters.service.js";
 import { getMembership } from "../services/campaigns.service.js";
@@ -313,4 +323,54 @@ charactersRouter.post("/:id/ai/portrait", requireCharacterOwnerOrDM, aiLimit, as
     }
     next(err);
   }
+});
+
+// Portable backup. Identity, campaign membership, and share links stay on the
+// server. Private notes are included only for the owner — a downloaded file
+// leaves the account, so another user's notes are blanked even for an admin.
+charactersRouter.get("/:id/export", requireCharacterOwnerOrDM, (req, res) => {
+  const character = getCharacter(req.characterRow!.id);
+  if (!character) {
+    res.status(404).json({ error: "Character not found" });
+    return;
+  }
+
+  const doc = buildCharacterExport(character, {
+    includePrivateNotes: character.ownerUserId === req.authUserId,
+  });
+  const filename = characterExportFilename(character.name);
+  res.set({
+    "Content-Type": "application/json; charset=utf-8",
+    "Content-Disposition": `attachment; filename="${filename}"`,
+    "Cache-Control": "private, no-store",
+  });
+  res.send(`${JSON.stringify(doc, null, 2)}\n`);
+});
+
+charactersRouter.post("/import", async (req, res) => {
+  const result = importCharacterExport(req.body);
+  if (!result.ok) {
+    res.status(400).json({
+      error: result.error,
+      ...(result.issues && result.issues.length > 0 ? { issues: result.issues } : {}),
+    });
+    return;
+  }
+
+  const character = await createCharacter(req.authUserId!, {
+    campaignId: null,
+    name: result.character.name,
+    system: result.character.system,
+    hpCurrent: result.character.hpCurrent,
+    hpMax: result.character.hpMax,
+    notes: result.character.notes,
+    backstory: result.character.backstory,
+    sheetData: result.character.sheetData,
+  });
+  res.status(201).json({ character });
+});
+
+charactersRouter.post("/:id/duplicate", requireCharacterOwnerOrDM, async (req, res) => {
+  const character = await duplicateCharacter(req.characterRow!.id, req.authUserId!);
+  res.status(201).json({ character });
 });

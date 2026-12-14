@@ -12,10 +12,17 @@ export class ApiError extends Error {
   }
 }
 
+function errorText(body: { error?: unknown; issues?: unknown }, fallback: string): string {
+  const base = typeof body.error === "string" && body.error ? body.error : fallback;
+  if (!Array.isArray(body.issues)) return base;
+  const lines = body.issues.filter((issue): issue is string => typeof issue === "string" && issue.length > 0);
+  return lines.length > 0 ? [base, ...lines].join("\n") : base;
+}
+
 async function parseOrThrow(res: Response) {
   if (!res.ok) {
     const body = await res.json().catch(() => ({ error: res.statusText }));
-    throw new ApiError(body.error ?? "Request failed", res.status, body.character);
+    throw new ApiError(errorText(body, "Request failed"), res.status, body.character);
   }
   if (res.status === 204) return null;
   return res.json();
@@ -67,6 +74,55 @@ export async function updateCharacter(id: number, input: Partial<CharacterInput>
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
+  const data = await parseOrThrow(res);
+  return data.character;
+}
+
+function filenameFromDisposition(header: string | null): string | null {
+  if (!header) return null;
+  const match = /filename="([^"]+)"/.exec(header);
+  return match?.[1] ?? null;
+}
+
+export async function downloadCharacterExport(id: number): Promise<void> {
+  const res = await fetch(`/api/characters/${id}/export`);
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({ error: res.statusText }));
+    throw new ApiError(errorText(body, "Export failed"), res.status);
+  }
+  const blob = await res.blob();
+  const filename = filenameFromDisposition(res.headers.get("Content-Disposition")) ?? "character.json";
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+export async function importCharacterFile(file: File): Promise<Character> {
+  if (file.size > 1_500_000) {
+    throw new ApiError("This file is too large to import (limit is 1.5 MB).", 400);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await file.text());
+  } catch {
+    throw new ApiError("This file is not valid JSON.", 400);
+  }
+  const res = await fetch("/api/characters/import", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(parsed),
+  });
+  const data = await parseOrThrow(res);
+  return data.character;
+}
+
+export async function duplicateCharacter(id: number): Promise<Character> {
+  const res = await fetch(`/api/characters/${id}/duplicate`, { method: "POST" });
   const data = await parseOrThrow(res);
   return data.character;
 }

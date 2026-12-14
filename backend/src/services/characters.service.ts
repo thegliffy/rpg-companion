@@ -1,9 +1,11 @@
 import { randomBytes } from "node:crypto";
+import fs from "node:fs";
 import { and, eq } from "drizzle-orm";
 import { db } from "../db/client.js";
 import { characters, users, campaigns } from "../db/schema.js";
 import type { Character, Dnd5eSheetData, AdminCharacterSummary } from "shared";
-import { removePortraitFile } from "../lib/portraits.js";
+import { duplicateCharacterName, sheetForTransfer } from "shared";
+import { portraitFilePath, removePortraitFile, savePortrait } from "../lib/portraits.js";
 import { isGlobalAdmin } from "./users.service.js";
 import { getMembership } from "./campaigns.service.js";
 
@@ -173,7 +175,8 @@ export async function createCharacter(
     system: Character["system"];
     hpCurrent?: number | null;
     hpMax?: number | null;
-    notes?: string;
+    notes?: string | null;
+    backstory?: string | null;
     sheetData: unknown;
   },
 ) {
@@ -187,6 +190,7 @@ export async function createCharacter(
       hpCurrent: input.hpCurrent ?? null,
       hpMax: input.hpMax ?? null,
       notes: input.notes ?? null,
+      backstory: input.backstory ?? null,
       sheetData: JSON.stringify(input.sheetData),
     })
     .returning();
@@ -288,6 +292,40 @@ export async function revokeShareToken(id: number): Promise<void> {
 export function getShareToken(id: number): string | null {
   const row = db.select({ shareToken: characters.shareToken }).from(characters).where(eq(characters.id, id)).get();
   return row?.shareToken ?? null;
+}
+
+/**
+ * A personal copy for trying a build. The requester owns it, it is not attached
+ * to a campaign, and it does not reuse the original's share link. Private notes
+ * travel only when the requester already owns the original. The portrait file is
+ * copied, not shared, so deleting one character cannot remove the other's image.
+ */
+export async function duplicateCharacter(id: number, requesterId: number): Promise<Character> {
+  const source = getCharacter(id);
+  const row = getCharacterRow(id);
+  if (!source || !row) throw new Error("Character not found");
+
+  const created = await createCharacter(requesterId, {
+    campaignId: null,
+    name: duplicateCharacterName(source.name),
+    system: source.system,
+    hpCurrent: source.hpCurrent,
+    hpMax: source.hpMax,
+    notes: source.notes,
+    backstory: source.backstory,
+    sheetData: sheetForTransfer(source.sheetData, source.ownerUserId === requesterId),
+  });
+
+  if (!row.portraitFilename) return created;
+  const filePath = portraitFilePath(row.portraitFilename);
+  if (!fs.existsSync(filePath)) return created;
+  try {
+    const filename = savePortrait(created.id, fs.readFileSync(filePath));
+    await setCharacterPortrait(created.id, filename);
+  } catch {
+    return created;
+  }
+  return getCharacter(created.id)!;
 }
 
 /** Public lookup by share token -- the only way an anonymous request can resolve a character.
