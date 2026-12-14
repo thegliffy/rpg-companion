@@ -51,4 +51,4 @@ jobs:
         # (node:20) instead. contentDedupe.service.test.ts is excluded for that reason: the
         # service itself is pure, but it imports customContent.service.js, which pulls in the
         # DB client at module load.
-        run: npx tsx --test backend/src/lib/portraits.test.ts backend/src/lib/pagination.test.ts backend/src/lib/schemaErrors.test.ts
+        run: npx tsx --test backend/src/lib/portraits.test.ts backend/src/lib/pagination.test.ts backend/src/lib/schemaErrors.test.ts backend/src/services/monster-packs.service.test.ts

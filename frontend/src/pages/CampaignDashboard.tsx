@@ -14,11 +14,13 @@ export function CampaignDashboard({
   onBack,
   onOpenCharacter,
   onCreateCharacter,
+  onOpenMonster,
 }: {
   campaignId: number;
   onBack: () => void;
   onOpenCharacter: (id: number) => void;
   onCreateCharacter: () => void;
+  onOpenMonster?: (monsterId: string) => void;
 }) {
   const { user } = useAuth();
   const [campaign, setCampaign] = useState<CampaignDetail | null>(null);
@@ -92,7 +94,9 @@ export function CampaignDashboard({
           onCreateCharacter={onCreateCharacter}
         />
       )}
-      {user && <InitiativeTracker campaignId={campaignId} role={campaign.role} />}
+      {user && (
+        <InitiativeTracker campaignId={campaignId} role={campaign.role} onOpenMonster={onOpenMonster} />
+      )}
       {user && <DiceRoller campaignId={campaignId} role={campaign.role} />}
       {user && campaign.role === "dm" && <NpcSection campaignId={campaignId} />}
       {user && <ShopSection campaignId={campaignId} currentUserId={user.id} role={campaign.role} />}

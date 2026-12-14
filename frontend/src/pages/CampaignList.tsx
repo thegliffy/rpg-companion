@@ -26,11 +26,13 @@ export function CampaignList({
   onOpenCampaign,
   onOpenCharacter,
   onCreateCharacter,
+  onOpenMonster,
   initialTab = "play",
 }: {
   onOpenCampaign: (id: number) => void;
   onOpenCharacter: (id: number) => void;
   onCreateCharacter: () => void;
+  onOpenMonster?: (monsterId: string) => void;
   /** Where to land (#gui-rework): the header's Settings button opens straight into settings. */
   initialTab?: HomeTab;
 }) {
@@ -179,7 +181,7 @@ export function CampaignList({
 
           <DiceRoller campaignId={null} />
           {user && <NotesSection campaignId={null} currentUserId={user.id} role={null} />}
-          <InitiativeTracker campaignId={null} role={null} />
+          <InitiativeTracker campaignId={null} role={null} onOpenMonster={onOpenMonster} />
 
           <div style={{ gridColumn: "1 / -1" }}>
             <HallOfHeroesSection onOpenCharacter={onOpenCharacter} />

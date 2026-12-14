@@ -1,19 +1,26 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { EncounterSnapshot, CampaignRole } from "shared";
 import * as encountersApi from "../api/encounters";
+import { useAuth } from "../context/AuthContext";
 import { useCampaignRoom, useSocketEvent } from "../socket/useSocketEvent";
 import { cardRaised } from "../styles";
+import { RandomEncounterPanel } from "./RandomEncounterPanel";
 
 export function InitiativeTracker({
   campaignId,
   role,
+  onOpenMonster,
 }: {
   campaignId: number | null;
   role: CampaignRole | null;
+  onOpenMonster?: (monsterId: string) => void;
 }) {
+  const { user } = useAuth();
   const [encounter, setEncounter] = useState<EncounterSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [generatorOpen, setGeneratorOpen] = useState(false);
   const isDM = campaignId === null || role === "dm";
+  const showGenerator = campaignId === null ? user?.role === "dm" || user?.role === "admin" : role === "dm";
 
   const [name, setName] = useState("");
   const [initiative, setInitiative] = useState("");
@@ -55,7 +62,22 @@ export function InitiativeTracker({
 
   return (
     <div style={cardRaised}>
-      <h2 style={{ marginTop: 0 }}>Initiative Tracker</h2>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: "0.75rem", alignItems: "center" }}>
+        <h2 style={{ marginTop: 0 }}>Initiative Tracker</h2>
+        {showGenerator && (
+          <button type="button" onClick={() => setGeneratorOpen(true)}>
+            Random encounter
+          </button>
+        )}
+      </div>
+      {generatorOpen && (
+        <RandomEncounterPanel
+          campaignId={campaignId}
+          onClose={() => setGeneratorOpen(false)}
+          onSent={setEncounter}
+          onOpenMonster={onOpenMonster}
+        />
+      )}
       {error && <p style={{ color: "var(--danger)" }}>{error}</p>}
 
       {!encounter || !encounter.isActive ? (

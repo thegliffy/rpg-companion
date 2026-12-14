@@ -20,6 +20,7 @@ export * from "./srd-subraces.js";
 export * from "./srd-subclasses.js";
 export * from "./srd-feats.js";
 export * from "./srd-monsters.js";
+export * from "./random-encounter.js";
 export * from "./srd-beasts.js";
 export * from "./srd-familiars.js";
 export * from "./srd-invocations.js";

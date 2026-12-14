@@ -102,6 +102,19 @@ export const characters = sqliteTable("characters", {
   updatedAt: text("updated_at").notNull().default(sql`(current_timestamp)`),
 });
 
+// A generated random encounter the DM saved for later. Separate from `encounters`, which is
+// the live initiative tracker — saving a fight must not start or replace combat. `payload` is
+// the shared GeneratedEncounter JSON; old databases simply don't have this table until migrated.
+export const savedEncounters = sqliteTable("saved_encounters", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  campaignId: integer("campaign_id")
+    .notNull()
+    .references(() => campaigns.id),
+  name: text("name").notNull(),
+  payload: text("payload").notNull(),
+  createdAt: text("created_at").notNull().default(sql`(current_timestamp)`),
+});
+
 export const encounters = sqliteTable("encounters", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   campaignId: integer("campaign_id").references(() => campaigns.id),
