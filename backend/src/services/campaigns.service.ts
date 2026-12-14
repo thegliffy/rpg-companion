@@ -7,6 +7,7 @@ import {
   users,
   encounters,
   combatants,
+  savedEncounters,
   shops,
   shopItems,
   diceRolls,
@@ -158,6 +159,7 @@ export async function deleteCampaign(campaignId: number): Promise<void> {
       tx.delete(combatants).where(inArray(combatants.encounterId, encounterIds)).run();
     }
     tx.delete(encounters).where(eq(encounters.campaignId, campaignId)).run();
+    tx.delete(savedEncounters).where(eq(savedEncounters.campaignId, campaignId)).run();
 
     const shopRow = tx.select({ id: shops.id }).from(shops).where(eq(shops.campaignId, campaignId)).get();
     if (shopRow) {

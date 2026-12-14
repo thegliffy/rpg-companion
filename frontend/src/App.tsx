@@ -125,6 +125,7 @@ function App() {
       <main className="app-main">
         {shown.name === "home" && (
           <CampaignList
+            onOpenMonster={(monsterId) => openView({ name: "bestiary", monsterId })}
             onOpenCampaign={(campaignId) => openView({ name: "campaign", campaignId })}
             onOpenCharacter={(characterId) =>
               openView({ name: "character", characterId, back: { name: "home" } })
@@ -136,6 +137,7 @@ function App() {
         )}
         {shown.name === "settings" && (
           <CampaignList
+            onOpenMonster={(monsterId) => openView({ name: "bestiary", monsterId })}
             initialTab="settings"
             onOpenCampaign={(campaignId) => openView({ name: "campaign", campaignId })}
             onOpenCharacter={(characterId) =>
@@ -148,6 +150,7 @@ function App() {
         )}
         {shown.name === "campaign" && (
           <CampaignDashboard
+            onOpenMonster={(monsterId) => openView({ name: "bestiary", monsterId })}
             campaignId={shown.campaignId}
             onBack={() => retreat({ name: "home" })}
             onOpenCharacter={(characterId) =>
@@ -198,7 +201,9 @@ function App() {
             editContentId={shown.editContentId}
           />
         )}
-        {shown.name === "bestiary" && <BestiaryPage onBack={() => retreat({ name: "home" })} />}
+        {shown.name === "bestiary" && (
+          <BestiaryPage initialMonsterId={shown.monsterId} onBack={() => retreat({ name: "home" })} />
+        )}
         {shown.name === "arena" && <ArenaPage onBack={() => retreat({ name: "home" })} />}
       </main>
 

@@ -6,6 +6,9 @@ import {
   createNoteSchema,
   startEncounterSchema,
   createCombatantSchema,
+  saveEncounterSchema,
+  spawnMonstersSchema,
+  describeEncounter,
   createRollSchema,
   updateShopSchema,
   createShopItemSchema,
@@ -39,7 +42,9 @@ import {
   endEncounter,
   advanceTurn,
   addCombatant,
+  spawnMonstersIntoEncounter,
 } from "../services/encounters.service.js";
+import { createSavedEncounter, deleteSavedEncounter, listSavedEncounters } from "../services/saved-encounters.service.js";
 import { createRoll, listRecentRolls, setRollFlavor } from "../services/dice.service.js";
 import { generateRollFlavor, AiUnavailableError } from "../services/ai.service.js";
 import { InvalidDiceFormulaError } from "../lib/dice.js";
@@ -249,6 +254,55 @@ campaignsRouter.post("/:id/encounter/combatants", requireDM, async (req, res) =>
   const encounter = await addCombatant(active.id, parsed.data);
   emitToCampaign(campaignId, "initiative:updated", encounter);
   res.status(201).json({ encounter });
+});
+
+campaignsRouter.post("/:id/encounter/spawn", requireDM, async (req, res) => {
+  const parsed = spawnMonstersSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid input", issues: parsed.error.issues });
+    return;
+  }
+
+  const campaignId = req.campaignMembership!.campaignId;
+  let active = getActiveEncounterForCampaign(campaignId);
+  if (!active) {
+    const fallback = parsed.data.monsters.map((monster) => monster.name).join(", ").slice(0, 100);
+    active = await startEncounter(campaignId, parsed.data.name ?? (fallback || "Random encounter"));
+  }
+
+  const { encounter, rolls } = await spawnMonstersIntoEncounter(active.id, req.authUserId!, parsed.data.monsters);
+  for (const roll of rolls) emitToCampaign(campaignId, "roll:created", roll);
+  emitToCampaign(campaignId, "initiative:updated", encounter);
+  res.status(201).json({ encounter });
+});
+
+campaignsRouter.get("/:id/saved-encounters", requireDM, (req, res) => {
+  res.json({ encounters: listSavedEncounters(req.campaignMembership!.campaignId) });
+});
+
+campaignsRouter.post("/:id/saved-encounters", requireDM, (req, res) => {
+  const parsed = saveEncounterSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid input", issues: parsed.error.issues });
+    return;
+  }
+  const name = parsed.data.name ?? describeEncounter(parsed.data.encounter.slots);
+  const saved = createSavedEncounter(req.campaignMembership!.campaignId, name || "Random encounter", parsed.data.encounter);
+  res.status(201).json({ encounter: saved });
+});
+
+campaignsRouter.delete("/:id/saved-encounters/:savedId", requireDM, (req, res) => {
+  const savedId = Number(req.params.savedId);
+  if (!Number.isInteger(savedId)) {
+    res.status(400).json({ error: "Invalid saved encounter id" });
+    return;
+  }
+  const removed = deleteSavedEncounter(req.campaignMembership!.campaignId, savedId);
+  if (!removed) {
+    res.status(404).json({ error: "Saved encounter not found" });
+    return;
+  }
+  res.status(204).end();
 });
 
 campaignsRouter.get("/:id/rolls", requireCampaignMember, (req, res) => {

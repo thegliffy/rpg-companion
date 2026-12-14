@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { updateCombatantSchema, startEncounterSchema, createCombatantSchema, dnd5eSheetSchema, initiativeBonus } from "shared";
+import { updateCombatantSchema, startEncounterSchema, createCombatantSchema, spawnMonstersSchema, dnd5eSheetSchema, initiativeBonus } from "shared";
 import { requireAuth } from "../middleware/auth.js";
 import { requireCombatantController } from "../middleware/combatant.js";
 import {
@@ -12,6 +12,7 @@ import {
   addCombatant,
   getCombatantRow,
   getEncounterRow,
+  spawnMonstersIntoEncounter,
 } from "../services/encounters.service.js";
 import { getCharacterRow } from "../services/characters.service.js";
 import { createRoll } from "../services/dice.service.js";
@@ -58,6 +59,22 @@ encountersRouter.post("/personal/advance-turn", async (req, res) => {
   const encounter = await advanceTurn(active.id);
   emitToUser(req.authUserId!, "initiative:updated", encounter);
   res.json({ encounter });
+});
+
+encountersRouter.post("/personal/spawn", async (req, res) => {
+  const parsed = spawnMonstersSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid input", issues: parsed.error.issues });
+    return;
+  }
+
+  let active = getActiveEncounterForOwner(req.authUserId!);
+  if (!active) {
+    const fallback = parsed.data.monsters.map((monster) => monster.name).join(", ").slice(0, 100);
+    active = await startPersonalEncounter(req.authUserId!, parsed.data.name ?? (fallback || "Random encounter"));
+  }
+  const { encounter } = await spawnMonstersIntoEncounter(active.id, req.authUserId!, parsed.data.monsters);
+  res.status(201).json({ encounter });
 });
 
 encountersRouter.post("/personal/combatants", async (req, res) => {

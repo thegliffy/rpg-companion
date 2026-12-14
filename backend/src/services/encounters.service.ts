@@ -1,7 +1,9 @@
 import { eq, and, desc, asc, isNull } from "drizzle-orm";
 import { db } from "../db/client.js";
 import { encounters, combatants } from "../db/schema.js";
-import type { EncounterSnapshot, Combatant } from "shared";
+import type { EncounterSnapshot, Combatant, DiceRoll } from "shared";
+import { monsterInitiativeFormula } from "shared";
+import { createRoll } from "./dice.service.js";
 
 function toCombatant(row: typeof combatants.$inferSelect): Combatant {
   return {
@@ -255,6 +257,32 @@ export async function removeCombatant(id: number) {
   await db.delete(combatants).where(eq(combatants.id, id));
   persistTurnIndexIfNeeded(combatant.encounterId, keepId, encounter.currentTurnIndex);
   return getEncounterSnapshot(combatant.encounterId)!;
+}
+
+/** Adds each monster to the encounter after rolling initiative (d20 + Dex modifier)
+ * through the same dice log as a hand-rolled combatant. */
+export async function spawnMonstersIntoEncounter(
+  encounterId: number,
+  userId: number,
+  monsters: { name: string; hp: number; dex: number }[],
+): Promise<{ encounter: EncounterSnapshot; rolls: DiceRoll[] }> {
+  const encounter = getEncounterRow(encounterId);
+  if (!encounter) throw new Error("Encounter not found");
+
+  const rolls: DiceRoll[] = [];
+  for (const monster of monsters) {
+    const formula = monsterInitiativeFormula(monster.dex);
+    const roll = await createRoll(encounter.campaignId, userId, formula, `Initiative — ${monster.name}`);
+    rolls.push(roll);
+    await addCombatant(encounterId, {
+      name: monster.name,
+      initiative: roll.total,
+      hpCurrent: monster.hp,
+      hpMax: monster.hp,
+    });
+  }
+
+  return { encounter: getEncounterSnapshot(encounterId)!, rolls };
 }
 
 export async function advanceTurn(encounterId: number) {

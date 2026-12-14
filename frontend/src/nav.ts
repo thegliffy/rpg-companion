@@ -5,7 +5,7 @@ export type View =
   | { name: "create-character"; campaignId: number | null; back: View }
   | { name: "admin" }
   | { name: "custom-content"; editContentId?: number; back?: View }
-  | { name: "bestiary" }
+  | { name: "bestiary"; monsterId?: string }
   | { name: "arena" }
   /** Home's Settings tab, reachable directly from the header. */
   | { name: "settings" };
@@ -19,7 +19,7 @@ export function toHash(view: View): string {
     case "settings":
       return "#/settings";
     case "bestiary":
-      return "#/bestiary";
+      return view.monsterId ? `#/bestiary/${encodeURIComponent(view.monsterId)}` : "#/bestiary";
     case "arena":
       return "#/arena";
     case "admin":
@@ -47,7 +47,7 @@ export function parseHash(hash: string): View {
     case "settings":
       return { name: "settings" };
     case "bestiary":
-      return { name: "bestiary" };
+      return id ? { name: "bestiary", monsterId: decodeURIComponent(id) } : { name: "bestiary" };
     case "arena":
       return { name: "arena" };
     case "admin":

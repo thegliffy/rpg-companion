@@ -32,6 +32,9 @@ COPY --from=prod-deps /app ./
 COPY --from=build /app/shared/dist ./shared/dist
 COPY --from=build /app/backend/dist ./backend/dist
 COPY --from=build /app/frontend/dist ./frontend-dist
+# Import-pack monsters are a random-encounter source. They are not part of the
+# compiled workspaces, so the runtime image has to carry the JSON itself.
+COPY import-packs ./import-packs
 
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
