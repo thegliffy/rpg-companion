@@ -90,6 +90,7 @@ export interface AiSettings {
   llmBasicPasswordMasked: string;
   comfyUrl: string;
   comfyCheckpoint: string;
+  portraitCheckpoint: string;
   comfyApiKeySet: boolean;
   comfyApiKeyMasked: string;
   comfyBasicUser: string;
@@ -108,6 +109,7 @@ export interface AiSettingsUpdate {
   clearLlmBasicPassword?: boolean;
   comfyUrl?: string;
   comfyCheckpoint?: string;
+  portraitCheckpoint?: string;
   comfyApiKey?: string;
   clearComfyApiKey?: boolean;
   comfyBasicUser?: string;

@@ -216,6 +216,7 @@ export const aiSettingsSchema = z.object({
   clearLlmBasicPassword: z.boolean().optional(),
   comfyUrl: z.union([z.literal(""), z.string().trim().url().max(300)]).optional(),
   comfyCheckpoint: z.string().trim().max(300).optional(),
+  portraitCheckpoint: z.string().trim().max(300).optional(),
   comfyApiKey: z.string().max(500).optional(),
   clearComfyApiKey: z.boolean().optional(),
   comfyBasicUser: z.string().trim().max(200).optional(),
@@ -235,6 +236,7 @@ export interface AiSettingsPublic {
   llmBasicPasswordMasked: string;
   comfyUrl: string;
   comfyCheckpoint: string;
+  portraitCheckpoint: string;
   comfyApiKeySet: boolean;
   comfyApiKeyMasked: string;
   comfyBasicUser: string;
@@ -252,6 +254,7 @@ export function toPublicAiSettings(input: {
   llmBasicPassword: string;
   comfyUrl: string;
   comfyCheckpoint: string;
+  portraitCheckpoint?: string;
   comfyApiKey?: string;
   comfyBasicUser?: string;
   comfyBasicPassword?: string;
@@ -267,6 +270,7 @@ export function toPublicAiSettings(input: {
     llmBasicPasswordMasked: maskSecret(input.llmBasicPassword),
     comfyUrl: input.comfyUrl,
     comfyCheckpoint: input.comfyCheckpoint,
+    portraitCheckpoint: input.portraitCheckpoint ?? "",
     comfyApiKeySet: (input.comfyApiKey ?? "") !== "",
     comfyApiKeyMasked: maskSecret(input.comfyApiKey ?? ""),
     comfyBasicUser: input.comfyBasicUser ?? "",

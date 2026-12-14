@@ -223,7 +223,17 @@ adminRouter.get("/settings/ai/test", async (_req, res) => {
     const result = connection
       ? await testComfy(connection)
       : { ok: false, detail: "not configured", checkpoints: [] as string[] };
-    out.comfy = { ok: result.ok, detail: result.detail };
+    // The portrait path renders on the built-in graph with its own checkpoint;
+    // verify that name exists too so a typo fails here, not mid-generation.
+    let detail = result.detail;
+    let ok = result.ok;
+    const portrait = settings.portraitCheckpoint.trim();
+    if (connection && portrait) {
+      const found = result.checkpoints.includes(portrait);
+      if (!found) ok = false;
+      detail += found ? `; portrait checkpoint present (${portrait})` : `; portrait checkpoint MISSING (${portrait})`;
+    }
+    out.comfy = { ok, detail };
   }
 
   res.json(out);

@@ -11,7 +11,7 @@ import { getCharacterRow } from "./characters.service.js";
 import { getAiSecrets } from "./settings.service.js";
 import { completeChat, LlmError } from "./llm/client.js";
 import { ComfyUnavailable, generateComfyImage } from "./comfy/client.js";
-import { comfyConnection } from "./comfy/runtime.js";
+import { portraitConnection } from "./comfy/runtime.js";
 import { savePortrait } from "../lib/portraits.js";
 
 // Backends are resolved per-call through the settings service (admin Settings page), with env
@@ -160,7 +160,7 @@ export function buildPortraitPrompt(facts: CharacterFacts, instructions?: string
 
 /** Queue a txt2img job on ComfyUI and wait for the output image bytes. */
 export async function generateImage(prompt: string, seed?: number): Promise<Buffer> {
-  const connection = comfyConnection();
+  const connection = portraitConnection();
   if (!connection) throw new AiUnavailableError("ComfyUI is not configured", 503);
   if (!connection.checkpoint) throw new AiUnavailableError("ComfyUI has no checkpoint selected", 503);
   try {

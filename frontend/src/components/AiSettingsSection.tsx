@@ -13,6 +13,7 @@ export function AiSettingsSection() {
   const [basicPassword, setBasicPassword] = useState("");
   const [comfyUrl, setComfyUrl] = useState("");
   const [comfyCheckpoint, setComfyCheckpoint] = useState("");
+  const [portraitCheckpoint, setPortraitCheckpoint] = useState("");
   const [comfyKey, setComfyKey] = useState("");
   const [comfyUser, setComfyUser] = useState("");
   const [comfyPassword, setComfyPassword] = useState("");
@@ -34,6 +35,7 @@ export function AiSettingsSection() {
         setBasicUser(next.llmBasicUser);
         setComfyUrl(next.comfyUrl);
         setComfyCheckpoint(next.comfyCheckpoint);
+        setPortraitCheckpoint(next.portraitCheckpoint);
         setComfyUser(next.comfyBasicUser);
       })
       .catch((err) => setMessage(err instanceof Error ? err.message : "Failed to load AI settings"));
@@ -58,6 +60,7 @@ export function AiSettingsSection() {
         llmBasicUser: basicUser,
         comfyUrl,
         comfyCheckpoint,
+        portraitCheckpoint,
         comfyBasicUser: comfyUser,
         ...(comfyKey.trim() ? { comfyApiKey: comfyKey.trim() } : {}),
         ...(comfyPassword ? { comfyBasicPassword: comfyPassword } : {}),
@@ -74,6 +77,7 @@ export function AiSettingsSection() {
       setBasicUser(next.llmBasicUser);
       setComfyUrl(next.comfyUrl);
       setComfyCheckpoint(next.comfyCheckpoint);
+      setPortraitCheckpoint(next.portraitCheckpoint);
       setComfyUser(next.comfyBasicUser);
       setApiKey("");
       setBasicPassword("");
@@ -175,6 +179,10 @@ export function AiSettingsSection() {
           <option key={name} value={name} />
         ))}
       </datalist>
+      <label style={labelStyle} htmlFor="portrait-ckpt">
+        Portrait checkpoint (character portraits, built-in graph)
+      </label>
+      <input id="portrait-ckpt" style={inputStyle} list="comfy-checkpoints" value={portraitCheckpoint} onChange={(event) => setPortraitCheckpoint(event.target.value)} />
       <p>
         <button
           type="button"

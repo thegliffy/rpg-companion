@@ -77,3 +77,20 @@ export function comfyConnection(): ComfyConnection | null {
     binding: workflow.binding,
   };
 }
+
+/**
+ * The character-portrait path always renders on the built-in CheckpointLoaderSimple
+ * graph with its own checkpoint, so a custom studio workflow (e.g. MOSS, whose
+ * "checkpoint" is a model directory, not a .safetensors name) never captures it.
+ */
+export function portraitConnection(): ComfyConnection | null {
+  const base = comfyConnection();
+  if (!base) return null;
+  const settings = getAiSecrets();
+  return {
+    ...base,
+    checkpoint: settings.portraitCheckpoint.trim() || base.checkpoint,
+    graph: defaultComfyWorkflow(),
+    binding: DEFAULT_WORKFLOW_BINDING,
+  };
+}

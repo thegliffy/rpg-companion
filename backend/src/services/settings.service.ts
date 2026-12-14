@@ -15,6 +15,7 @@ export interface AiSettings {
   llmBasicUser: string;
   comfyUrl: string;
   comfyCheckpoint: string;
+  portraitCheckpoint: string;
   comfyBasicUser: string;
 }
 
@@ -32,6 +33,7 @@ const DEFAULTS: AiSettings = {
   llmBasicUser: "",
   comfyUrl: process.env.AI_COMFY_URL ?? "http://10.1.202.26:8188",
   comfyCheckpoint: process.env.AI_COMFY_CHECKPOINT ?? "juggernautXL_version4NSFW.safetensors",
+  portraitCheckpoint: process.env.AI_PORTRAIT_CHECKPOINT ?? "NoobAI-XL-v1.1.safetensors",
   comfyBasicUser: "",
 };
 
@@ -41,6 +43,7 @@ const KEY_MAP: Record<keyof AiSettings, string> = {
   llmBasicUser: "ai_llm_basic_user",
   comfyUrl: "ai_comfy_url",
   comfyCheckpoint: "ai_comfy_checkpoint",
+  portraitCheckpoint: "ai_portrait_checkpoint",
   comfyBasicUser: "ai_comfy_basic_user",
 };
 
@@ -125,7 +128,7 @@ async function upsert(key: string, value: string) {
 }
 
 export async function setAiSettings(partial: AiSettingsInput): Promise<AiSettingsPublic> {
-  const publicFields: (keyof AiSettings)[] = ["llmUrl", "llmModel", "llmBasicUser", "comfyUrl", "comfyCheckpoint", "comfyBasicUser"];
+  const publicFields: (keyof AiSettings)[] = ["llmUrl", "llmModel", "llmBasicUser", "comfyUrl", "comfyCheckpoint", "portraitCheckpoint", "comfyBasicUser"];
   for (const field of publicFields) {
     const value = partial[field];
     if (value !== undefined) await upsert(KEY_MAP[field], value);
