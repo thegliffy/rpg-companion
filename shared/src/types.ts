@@ -1,3 +1,5 @@
+import type { NpcStatBlock } from "./systems/studio-npc.js";
+
 export type GlobalRole = "player" | "dm" | "admin";
 
 // Selectable themes (#153). "default" is the app's original appearance and has no override block --
@@ -128,7 +130,10 @@ export interface Npc {
   personality: string;
   motivation: string;
   secret: string;
+  voice: string;
+  hooks: string;
   notes: string;
+  statBlock: NpcStatBlock | null;
   imageFilename: string | null;
   createdAt: string;
   updatedAt: string;

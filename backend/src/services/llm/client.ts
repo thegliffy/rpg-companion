@@ -99,6 +99,7 @@ export async function completeChat(
     timeoutMs?: number;
     json?: boolean;
     tools?: boolean;
+    signal?: AbortSignal;
   } = {},
 ): Promise<ChatResult> {
   const payload: Record<string, unknown> = {
@@ -114,12 +115,12 @@ export async function completeChat(
     payload.tool_choice = "auto";
   }
   try {
-    const body = await requestJson(endpoint, "chat/completions", { method: "POST", body: JSON.stringify(payload) }, opts.timeoutMs ?? 60_000);
+    const body = await requestJson(endpoint, "chat/completions", { method: "POST", body: JSON.stringify(payload) }, opts.timeoutMs ?? 60_000, opts.signal);
     return parseChatCompletion(body);
   } catch (err) {
     if (opts.json && err instanceof LlmError && (err.status === 400 || err.status === 422)) {
       delete payload.response_format;
-      const body = await requestJson(endpoint, "chat/completions", { method: "POST", body: JSON.stringify(payload) }, opts.timeoutMs ?? 60_000);
+      const body = await requestJson(endpoint, "chat/completions", { method: "POST", body: JSON.stringify(payload) }, opts.timeoutMs ?? 60_000, opts.signal);
       return parseChatCompletion(body);
     }
     throw err;
@@ -129,7 +130,7 @@ export async function completeChat(
 export async function* streamChat(
   endpoint: LlmEndpoint,
   messages: { role: string; content: string }[],
-  opts: { temperature?: number; maxTokens?: number; timeoutMs?: number } = {},
+  opts: { temperature?: number; maxTokens?: number; timeoutMs?: number; signal?: AbortSignal } = {},
 ): AsyncGenerator<string> {
   const payload = {
     model: endpoint.model,
@@ -138,7 +139,7 @@ export async function* streamChat(
     max_tokens: opts.maxTokens ?? 700,
     stream: true,
   };
-  const res = await send(endpoint, "chat/completions", { method: "POST", body: JSON.stringify(payload) }, opts.timeoutMs ?? 180_000);
+  const res = await send(endpoint, "chat/completions", { method: "POST", body: JSON.stringify(payload) }, opts.timeoutMs ?? 180_000, opts.signal);
   const type = res.headers.get("content-type") ?? "";
   if (!type.includes("text/event-stream") && !type.includes("ndjson") && !type.includes("text/plain")) {
     const body = await readBody(res, endpoint);
@@ -204,15 +205,18 @@ function deltaFromLine(line: string): { content: string; reasoning: string } | n
   }
 }
 
-async function requestJson(endpoint: LlmEndpoint, path: string, init: RequestInit, timeoutMs: number): Promise<unknown> {
-  const res = await send(endpoint, path, init, timeoutMs);
+async function requestJson(endpoint: LlmEndpoint, path: string, init: RequestInit, timeoutMs: number, signal?: AbortSignal): Promise<unknown> {
+  const res = await send(endpoint, path, init, timeoutMs, signal);
   return readBody(res, endpoint);
 }
 
-async function send(endpoint: LlmEndpoint, path: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+async function send(endpoint: LlmEndpoint, path: string, init: RequestInit, timeoutMs: number, signal?: AbortSignal): Promise<Response> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const onAbort = () => ctrl.abort();
+  signal?.addEventListener("abort", onAbort, { once: true });
   try {
+    if (signal?.aborted) throw new LlmError("Generation cancelled.", 499);
     const res = await fetch(joinUrl(endpoint.baseUrl, path), {
       ...init,
       headers: llmHeaders(endpoint),
@@ -230,11 +234,13 @@ async function send(endpoint: LlmEndpoint, path: string, init: RequestInit, time
   } catch (err) {
     if (err instanceof LlmError) throw err;
     if (err instanceof Error && err.name === "AbortError") {
+      if (signal?.aborted) throw new LlmError("Generation cancelled.", 499);
       throw new LlmError("The model did not respond in time.", 504);
     }
     throw new LlmError("The model endpoint is unreachable.", 503);
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
   }
 }
 

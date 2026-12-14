@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { THEME_IDS, DICE_MODEL_IDS } from "./types.js";
+import { npcStatBlockSchema } from "./systems/studio-npc.js";
 
 export const registerSchema = z.object({
   username: z.string().trim().min(3).max(32),
@@ -206,15 +207,21 @@ export type CreateRollInput = z.infer<typeof createRollSchema>;
 // API keys and basic-auth passwords are write-only: a blank value keeps the saved secret,
 // and the clear flags remove it. The response never includes either secret.
 export const aiSettingsSchema = z.object({
-  llmUrl: z.string().trim().url().max(300).optional(),
+  llmUrl: z.union([z.literal(""), z.string().trim().url().max(300)]).optional(),
   llmModel: z.string().trim().max(200).optional(),
   llmApiKey: z.string().max(500).optional(),
   clearLlmApiKey: z.boolean().optional(),
   llmBasicUser: z.string().trim().max(200).optional(),
   llmBasicPassword: z.string().max(500).optional(),
   clearLlmBasicPassword: z.boolean().optional(),
-  comfyUrl: z.string().trim().url().max(300).optional(),
+  comfyUrl: z.union([z.literal(""), z.string().trim().url().max(300)]).optional(),
   comfyCheckpoint: z.string().trim().max(300).optional(),
+  comfyApiKey: z.string().max(500).optional(),
+  clearComfyApiKey: z.boolean().optional(),
+  comfyBasicUser: z.string().trim().max(200).optional(),
+  comfyBasicPassword: z.string().max(500).optional(),
+  clearComfyBasicPassword: z.boolean().optional(),
+  comfyExtraHeaders: z.record(z.string().max(40), z.string().max(500)).optional(),
 });
 export type AiSettingsInput = z.infer<typeof aiSettingsSchema>;
 
@@ -228,6 +235,12 @@ export interface AiSettingsPublic {
   llmBasicPasswordMasked: string;
   comfyUrl: string;
   comfyCheckpoint: string;
+  comfyApiKeySet: boolean;
+  comfyApiKeyMasked: string;
+  comfyBasicUser: string;
+  comfyBasicPasswordSet: boolean;
+  comfyBasicPasswordMasked: string;
+  comfyExtraHeaderKeys: string[];
 }
 
 /** What the browser is allowed to see. The raw key and password are never copied across. */
@@ -239,6 +252,10 @@ export function toPublicAiSettings(input: {
   llmBasicPassword: string;
   comfyUrl: string;
   comfyCheckpoint: string;
+  comfyApiKey?: string;
+  comfyBasicUser?: string;
+  comfyBasicPassword?: string;
+  comfyExtraHeaders?: Record<string, string>;
 }): AiSettingsPublic {
   return {
     llmUrl: input.llmUrl,
@@ -250,6 +267,12 @@ export function toPublicAiSettings(input: {
     llmBasicPasswordMasked: maskSecret(input.llmBasicPassword),
     comfyUrl: input.comfyUrl,
     comfyCheckpoint: input.comfyCheckpoint,
+    comfyApiKeySet: (input.comfyApiKey ?? "") !== "",
+    comfyApiKeyMasked: maskSecret(input.comfyApiKey ?? ""),
+    comfyBasicUser: input.comfyBasicUser ?? "",
+    comfyBasicPasswordSet: (input.comfyBasicPassword ?? "") !== "",
+    comfyBasicPasswordMasked: maskSecret(input.comfyBasicPassword ?? ""),
+    comfyExtraHeaderKeys: Object.keys(input.comfyExtraHeaders ?? {}),
   };
 }
 
@@ -268,6 +291,9 @@ export const createNpcSchema = z.object({
   personality: z.string().trim().max(2000).optional(),
   motivation: z.string().trim().max(2000).optional(),
   secret: z.string().trim().max(2000).optional(),
+  voice: z.string().trim().max(2000).optional(),
+  hooks: z.string().trim().max(2000).optional(),
+  statBlock: npcStatBlockSchema.nullable().optional(),
   notes: z.string().trim().max(4000).optional(),
 });
 export type CreateNpcInput = z.infer<typeof createNpcSchema>;

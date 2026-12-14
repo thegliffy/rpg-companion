@@ -1,12 +1,22 @@
 import { eq } from "drizzle-orm";
 import { db } from "../db/client.js";
 import { npcs, campaigns } from "../db/schema.js";
-import type { Npc, CreateNpcInput, UpdateNpcInput } from "shared";
+import type { Npc, CreateNpcInput, UpdateNpcInput, NpcStatBlock } from "shared";
 import { generateNpc, generateImage, type NpcProse } from "./ai.service.js";
 import { saveGeneratedImage, removeGeneratedImage } from "../lib/portraits.js";
 
+function parseStatBlock(raw: string | null): NpcStatBlock | null {
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as NpcStatBlock;
+    return value && typeof value === "object" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 function toNpc(row: typeof npcs.$inferSelect): Npc {
-  return { ...row };
+  return { ...row, statBlock: parseStatBlock(row.statBlock) };
 }
 
 export function listNpcs(campaignId: number): Npc[] {
@@ -34,18 +44,20 @@ export async function createNpc(campaignId: number, input: CreateNpcInput): Prom
       personality: input.personality ?? "",
       motivation: input.motivation ?? "",
       secret: input.secret ?? "",
+      voice: input.voice ?? "",
+      hooks: input.hooks ?? "",
       notes: input.notes ?? "",
+      statBlock: input.statBlock ? JSON.stringify(input.statBlock) : null,
     })
     .returning();
   return toNpc(created);
 }
 
 export async function updateNpc(id: number, updates: UpdateNpcInput & { imageFilename?: string | null }): Promise<Npc | null> {
-  const [updated] = await db
-    .update(npcs)
-    .set({ ...updates, updatedAt: new Date().toISOString() })
-    .where(eq(npcs.id, id))
-    .returning();
+  const { statBlock, ...rest } = updates;
+  const values: Record<string, unknown> = { ...rest, updatedAt: new Date().toISOString() };
+  if (statBlock !== undefined) values.statBlock = statBlock ? JSON.stringify(statBlock) : null;
+  const [updated] = await db.update(npcs).set(values).where(eq(npcs.id, id)).returning();
   return updated ? toNpc(updated) : null;
 }
 

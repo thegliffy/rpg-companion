@@ -21,6 +21,7 @@ import { libraryRouter } from "./routes/library.routes.js";
 import { monsterPacksRouter } from "./routes/monsterPacks.routes.js";
 import { tokensRouter } from "./routes/tokens.routes.js";
 import { sharedCharactersRouter } from "./routes/sharedCharacters.routes.js";
+import { studioRouter } from "./routes/studio.routes.js";
 import { createSocketServer } from "./sockets/index.js";
 
 const app = express();
@@ -81,6 +82,7 @@ app.use("/api/integrations/grimoire", grimoireRouter);
 app.use("/api/library", libraryRouter);
 app.use("/api/monster-packs", monsterPacksRouter);
 app.use("/api/tokens", tokensRouter);
+app.use("/api/studio", studioRouter);
 // Deliberately NOT behind requireAuth -- see sharedCharacters.routes.ts for why this is safe.
 app.use("/api/shared/characters", sharedCharactersRouter);
 

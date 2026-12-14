@@ -224,6 +224,32 @@ export const customContent = sqliteTable("custom_content", {
 // Simple key/value store for admin-configurable settings (AI backends etc.). Values are
 // stored as text; the settings service owns the known keys and their validation. Env vars
 // remain the fallback when a key has never been saved, so a fresh deploy behaves as before.
+// AI Studio history. Result JSON is the audited proposal or NPC draft, never raw model text.
+export const studioGenerations = sqliteTable("studio_generations", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  userId: integer("user_id")
+    .notNull()
+    .references(() => users.id),
+  kind: text("kind", { enum: ["character", "npc", "image"] }).notNull(),
+  prompt: text("prompt").notNull(),
+  resultJson: text("result_json").notNull().default("{}"),
+  status: text("status", { enum: ["complete", "error", "cancelled"] }).notNull().default("complete"),
+  createdAt: text("created_at").notNull().default(sql`(current_timestamp)`),
+});
+
+export const studioImages = sqliteTable("studio_images", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  userId: integer("user_id")
+    .notNull()
+    .references(() => users.id),
+  generationId: integer("generation_id").references(() => studioGenerations.id),
+  filename: text("filename").notNull(),
+  prompt: text("prompt").notNull(),
+  seed: integer("seed"),
+  style: text("style").notNull().default(""),
+  createdAt: text("created_at").notNull().default(sql`(current_timestamp)`),
+});
+
 export const appSettings = sqliteTable("app_settings", {
   key: text("key").primaryKey(),
   value: text("value").notNull(),
@@ -243,7 +269,11 @@ export const npcs = sqliteTable("npcs", {
   personality: text("personality").notNull().default(""),
   motivation: text("motivation").notNull().default(""),
   secret: text("secret").notNull().default(""),
+  voice: text("voice").notNull().default(""),
+  hooks: text("hooks").notNull().default(""),
   notes: text("notes").notNull().default(""),
+  /** JSON NpcStatBlock, or null when this NPC has no combat stats. */
+  statBlock: text("stat_block"),
   imageFilename: text("image_filename"),
   createdAt: text("created_at").notNull().default(sql`(current_timestamp)`),
   updatedAt: text("updated_at").notNull().default(sql`(current_timestamp)`),

@@ -12,5 +12,6 @@ services:
       DATABASE_PATH: /app/data/app.db
       SESSION_SECRET: ${SESSION_SECRET}
     volumes:
+      # SQLite, uploaded portraits, and AI Studio images (data/studio, data/comfy-workflow.json).
       - ./data:/app/data
     restart: unless-stopped
