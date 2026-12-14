@@ -1,6 +1,7 @@
 export interface GrimoirePublicConfig {
   configured: boolean;
   baseUrl: string;
+  publicUrl: string;
   apiKeySet: boolean;
   apiKeyMasked: string;
   autoApprove: boolean;
@@ -105,6 +106,7 @@ export async function getGrimoireConfig(): Promise<GrimoirePublicConfig> {
 
 export async function saveGrimoireConfig(body: {
   baseUrl?: string;
+  publicUrl?: string;
   apiKey?: string;
   clearApiKey?: boolean;
   autoApprove?: boolean;

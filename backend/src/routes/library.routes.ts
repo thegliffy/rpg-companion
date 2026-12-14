@@ -1,17 +1,22 @@
 import { Router } from "express";
 import { z } from "zod";
 import {
+  detectExtractType,
   draftFromModel,
+  extractJsonObject,
+  extractTargetTerms,
   fallbackQueries,
+  modelExtractType,
+  nameMismatchWarning,
   preferredBookType,
   type CustomContentType,
 } from "shared";
 import { requireAuth, requireGlobalRole } from "../middleware/auth.js";
 import { rateLimit } from "../middleware/rateLimit.js";
-import { GrimoireHttpError } from "../services/grimoire/client.js";
+import { GrimoireClient, GrimoireHttpError } from "../services/grimoire/client.js";
 import { GrimoireUrlError, assertPathToken } from "../services/grimoire/url.js";
 import { configuredGrimoire } from "../services/grimoire/session.js";
-import { sourceForPages } from "../services/grimoire/pages.js";
+import { sourceForPages, type LibraryBook } from "../services/grimoire/pages.js";
 import { getAiSecrets } from "../services/settings.service.js";
 import { completeChat, LlmError, type LlmEndpoint } from "../services/llm/client.js";
 import { gatherPages, planBookQueries, sourcesOf, streamAnswer } from "../services/library/ask.js";
@@ -52,6 +57,7 @@ const extractBody = z.object({
   title: z.string().trim().max(300).optional(),
   pageStart: z.number().int().min(1).max(1_000_000).optional(),
   pageEnd: z.number().int().min(1).max(1_000_000).optional(),
+  target: z.string().trim().max(200).optional(),
 });
 
 libraryRouter.get("/status", (_req, res) => {
@@ -60,6 +66,7 @@ libraryRouter.get("/status", (_req, res) => {
   res.json({
     grimoire: grimoire != null,
     llm: llm.llmUrl !== "" && llm.llmModel !== "",
+    readerBaseUrl: grimoire?.readerBaseUrl ?? "",
   });
 });
 
@@ -75,7 +82,7 @@ libraryRouter.get("/search", async (req, res) => {
     return;
   }
   try {
-    const hits = await searchLibrary(configured.client, configured.baseUrl, [query], SEARCH_LIMIT, {
+    const hits = await searchLibrary(configured.client, configured.readerBaseUrl, [query], SEARCH_LIMIT, {
       bookType: preferredBookType(query),
     });
     res.json({ hits });
@@ -127,7 +134,7 @@ libraryRouter.post("/ask", slow, async (req, res) => {
     const plan = await planBookQueries(endpoint, question);
     const queries = plan.queries.length > 0 ? plan.queries : fallbackQueries(question);
     send({ type: "status", message: queries.length ? `Searching: ${queries.join("; ")}` : "Searching…" });
-    const gathered = await gatherPages(configured.client, configured.baseUrl, question, {
+    const gathered = await gatherPages(configured.client, configured.readerBaseUrl, question, {
       ...plan,
       queries,
     });
@@ -180,6 +187,9 @@ libraryRouter.post("/extract", dmOrAdmin, slow, async (req, res) => {
   }
 
   try {
+    refs = await withBookTitles(configured.client, refs);
+    const target = parsed.data.target?.trim() ?? "";
+    const terms = extractTargetTerms(target);
     const pages: { title: string; page: number; bookId: string; url: string; text: string; hint?: string }[] = [];
     const seen = new Set<string>();
     for (const ref of refs) {
@@ -192,6 +202,7 @@ libraryRouter.post("/extract", dmOrAdmin, slow, async (req, res) => {
         EXTRACT_PAGE_CHARS,
         EXTRACT_PAGE_CAP - pages.length,
         refs.map((item) => item.page),
+        terms,
       );
       for (const page of span) {
         const key = `${page.bookId}:${page.page}`;
@@ -201,7 +212,7 @@ libraryRouter.post("/extract", dmOrAdmin, slow, async (req, res) => {
           title: page.title,
           page: page.page,
           bookId: page.bookId,
-          url: sourceForPages(configured.baseUrl, page.bookId, page.title, [page.page]).url,
+          url: sourceForPages(configured.readerBaseUrl, page.bookId, page.title, [page.page]).url,
           text: page.text,
           ...(page.hint ? { hint: page.hint } : {}),
         });
@@ -218,20 +229,31 @@ libraryRouter.post("/extract", dmOrAdmin, slow, async (req, res) => {
     const completion = await completeChat(
       endpoint,
       [
-        { role: "system", content: extractSystemPrompt(parsed.data.type) },
-        { role: "user", content: extractUserPrompt(readable) },
+        { role: "system", content: extractSystemPrompt(parsed.data.type, target) },
+        { role: "user", content: extractUserPrompt(readable, target) },
       ],
       { json: true, temperature: 0, maxTokens: 1200, timeoutMs: 120_000 },
     );
-    const draft = draftFromModel(parsed.data.type as CustomContentType, completion.content || completion.reasoning);
+    const raw = completion.content || completion.reasoning;
+    const model = modelPayload(raw);
+    let draft = draftFromModel(parsed.data.type as CustomContentType, raw);
+    const nameWarning = nameMismatchWarning(target, draft.name);
+    if (nameWarning) draft = { ...draft, warnings: [...draft.warnings, nameWarning] };
+    const detectedType =
+      detectExtractType(readable.map((page) => page.text).join("\n\n")) ??
+      modelExtractType(model) ??
+      draft.suggestedType ??
+      null;
     const bookSource = sourceForPages(
-      configured.baseUrl,
+      configured.readerBaseUrl,
       refs[0].bookId,
       refs[0].title,
       refs.map((ref) => ref.page),
     );
     res.json({
       draft,
+      detectedType,
+      model,
       bookSource,
       pages: pages.map((page) => ({ ...page, text: page.text.slice(0, 1500) })),
     });
@@ -241,6 +263,36 @@ libraryRouter.post("/extract", dmOrAdmin, slow, async (req, res) => {
     res.status(status).json({ error: message });
   }
 });
+
+async function withBookTitles(
+  client: GrimoireClient,
+  refs: { bookId: string; page: number; title: string }[],
+): Promise<{ bookId: string; page: number; title: string }[]> {
+  const needsLookup = refs.some((ref) => !ref.title.trim() || ref.title.trim().toLowerCase() === "untitled book");
+  if (!needsLookup) return refs;
+  let books: LibraryBook[] = [];
+  try {
+    books = await listLibraryBooks(client);
+  } catch {
+    return refs;
+  }
+  return refs.map((ref) => {
+    const given = ref.title.trim();
+    if (given && given.toLowerCase() !== "untitled book") return ref;
+    const found = books.find((book) => book.id === ref.bookId)?.title?.trim();
+    return { ...ref, title: found || given || "Untitled book" };
+  });
+}
+
+function modelPayload(raw: string): unknown {
+  const json = extractJsonObject(raw);
+  if (!json) return null;
+  try {
+    return JSON.parse(json) as unknown;
+  } catch {
+    return null;
+  }
+}
 
 function resolvePages(input: z.infer<typeof extractBody>): { bookId: string; page: number; title: string }[] {
   if (input.pages && input.pages.length > 0) {

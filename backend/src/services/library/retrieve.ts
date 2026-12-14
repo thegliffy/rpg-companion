@@ -1,6 +1,7 @@
 import {
   clipAroundMatch,
   entryLooksCutOff,
+  trimToEntry,
   matchBookTitle,
   matchCoreBook,
   normalizeOcrText,
@@ -142,15 +143,17 @@ export async function readEntrySpan(
   maxChars: number,
   cap: number,
   already: number[],
+  terms: string[] = [],
 ): Promise<{ title: string; page: number; bookId: string; text: string; quality: "ok" | "poor"; hint?: string }[]> {
   const first = await readOne(client, bookId, page, title);
   if (first.missing) return [];
-  const out = [present(first, title, bookId, page, maxChars, [])];
-  const continued = !already.includes(page + 1) && out.length < cap && pageEndsMidEntry(first.full);
+  const out = [present(first, title, bookId, page, maxChars, terms)];
+  const continued = !already.includes(page + 1) && out.length < cap && entryContinues(first.full, terms);
   if (!continued) return out;
   const second = await readOne(client, bookId, page + 1, title);
   if (second.missing) return out;
-  out.push(present(second, title, bookId, page + 1, maxChars, []));
+  const next = present(second, title, bookId, page + 1, maxChars, terms);
+  if (next.text) out.push(next);
   return out;
 }
 
@@ -162,7 +165,7 @@ function present(
   maxChars: number,
   terms: string[],
 ): { title: string; page: number; bookId: string; text: string; quality: "ok" | "poor"; hint?: string } {
-  const text = terms.length > 0 ? clipAroundMatch(loaded.full, terms, maxChars) : clipStart(loaded.full, maxChars);
+  const text = terms.length > 0 ? trimToEntry(loaded.full, terms, maxChars) : clipStart(loaded.full, maxChars);
   return {
     title,
     page,
@@ -379,6 +382,11 @@ function clipStart(text: string, maxChars: number): string {
   const slice = clean.slice(0, maxChars);
   const lastSpace = slice.lastIndexOf(" ");
   return `${(lastSpace > maxChars * 0.6 ? slice.slice(0, lastSpace) : slice).trimEnd()}…`;
+}
+
+function entryContinues(text: string, terms: string[]): boolean {
+  if (terms.length > 0) return entryLooksCutOff(text, terms);
+  return pageEndsMidEntry(text);
 }
 
 function pageEndsMidEntry(text: string): boolean {

@@ -25,7 +25,7 @@ export function pageHitsFromSearch(body: unknown, baseUrl: string): BookPageHit[
     if (!isRecord(row)) continue;
     const bookId = stringOf(row.id).trim();
     const page = numberOf(row.page_number);
-    const title = tidyTitle(stringOf(row.title)) || "Untitled book";
+    const title = bookTitleOf(row) || "Untitled book";
     if (!bookId || page == null || page < 1) continue;
     hits.push({
       bookId,
@@ -89,6 +89,15 @@ export function sourceForPages(baseUrl: string, bookId: string, title: string, p
 export function searchTotal(body: unknown): number | null {
   if (!isRecord(body) || typeof body.total !== "number" || !Number.isFinite(body.total)) return null;
   return Math.max(0, Math.trunc(body.total));
+}
+
+function bookTitleOf(row: Record<string, unknown>): string {
+  const direct = tidyTitle(stringOf(row.title));
+  if (direct) return direct;
+  const book = isRecord(row.book) ? row.book : null;
+  return tidyTitle(
+    stringOf(row.book_title) || stringOf(book?.title) || stringOf(book?.name) || stringOf(row.name),
+  );
 }
 
 function tidySnippet(parts: { text: string; highlight: boolean }[]): { text: string; highlight: boolean }[] {

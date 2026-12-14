@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { draftFromModel } from "./book-import.js";
+import { coerceDraft, detectExtractType, draftFromModel, nameMismatchWarning, namesRoughlyMatch } from "./book-import.js";
 
 const GOBLIN = `{
   "name": "Goblin",
@@ -50,6 +50,48 @@ describe("LLM import drafts", () => {
     assert.equal(draft.name, "Shambling Mound");
     assert.ok(draft.issues.length > 0);
     assert.equal((draft.data as { hp?: unknown }).hp, "lots");
+  });
+
+  it("keeps a spell draft when the caller asked for a monster instead of emptying it", () => {
+    const spell = {
+      name: "Flame Blade",
+      type: "spell",
+      data: {
+        level: 2,
+        school: "evocation",
+        castingTime: "1 bonus action",
+        range: "Self",
+        duration: "Concentration, up to 10 minutes",
+        description: "You evoke a fiery blade in your free hand.",
+        classes: ["druid"],
+      },
+    };
+    const draft = draftFromModel("monster", JSON.stringify(spell));
+    assert.equal(draft.ok, false);
+    assert.notDeepEqual(draft.data, {});
+    assert.equal(draft.suggestedType, "spell");
+    assert.match(draft.issues.join(" "), /spell/i);
+    assert.equal((draft.data as { castingTime?: string }).castingTime, "1 bonus action");
+    const fixed = coerceDraft("spell", { name: spell.name, data: draft.data });
+    assert.equal(fixed.ok, true, fixed.issues.join("; "));
+    assert.equal((fixed.data as { level: number }).level, 2);
+  });
+
+  it("detects a spell, a monster, and a magic item from the page text", () => {
+    assert.equal(detectExtractType("Flame Blade\n2nd-level evocation\n\nCasting Time: 1 bonus action\nDuration: Concentration"), "spell");
+    assert.equal(
+      detectExtractType("Goblin\nSmall humanoid\n\nArmor Class 15\nHit Points 7 (2d6)\nSTR 8 DEX 14 CON 10\nChallenge 1/4"),
+      "monster",
+    );
+    assert.equal(detectExtractType("Flame Tongue\nWeapon (longsword), rare (requires attunement)"), "item");
+    assert.equal(detectExtractType("You gain the following benefits.\nPrerequisite: Wisdom 13 or higher."), "feat");
+  });
+
+  it("warns when the drafted name is a different entry", () => {
+    assert.equal(namesRoughlyMatch("flame blade", "Flame Blade"), true);
+    assert.equal(namesRoughlyMatch("flame blade", "Fire Bolt"), false);
+    assert.match(nameMismatchWarning("flame blade", "Fire Bolt") ?? "", /Fire Bolt/);
+    assert.equal(nameMismatchWarning("flame blade", "Flame Blade"), null);
   });
 
   it("trims an action description that is longer than the schema allows", () => {

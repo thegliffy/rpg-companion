@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { coerceDraft, type BookSource, type ContentDraft } from "shared";
+import { coerceDraft, detectExtractType, nameMismatchWarning, type BookSource, type ContentDraft } from "shared";
 import * as customContentApi from "../api/customContent";
 import * as libraryApi from "../api/library";
 import { takeBookImport, useLibraryStatus, ViewInBookLink } from "./BookCitations";
@@ -10,6 +10,20 @@ const TYPES: { id: libraryApi.ExtractType; label: string }[] = [
   { id: "item", label: "Magic item" },
   { id: "feat", label: "Feat or class feature" },
 ];
+
+function typeLabel(type: libraryApi.ExtractType): string {
+  return TYPES.find((option) => option.id === type)?.label ?? type;
+}
+
+function withNameWarning(draft: ContentDraft, target: string): ContentDraft {
+  const warning = nameMismatchWarning(target, draft.name);
+  if (!warning || draft.warnings.includes(warning)) return draft;
+  return { ...draft, warnings: [...draft.warnings, warning] };
+}
+
+function isModelRecord(value: unknown): value is { name?: string; data?: unknown } {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
 
 interface PickedPage {
   bookId: string;
@@ -27,6 +41,9 @@ export function BookImportPanel({ onImported }: { onImported: () => void }) {
   const [pageStart, setPageStart] = useState("");
   const [pageEnd, setPageEnd] = useState("");
   const [type, setType] = useState<libraryApi.ExtractType>("monster");
+  const [typeTouched, setTypeTouched] = useState(false);
+  const [detectedType, setDetectedType] = useState<libraryApi.ExtractType | null>(null);
+  const [targetText, setTargetText] = useState("");
   const [busy, setBusy] = useState<"search" | "extract" | "save" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<ContentDraft | null>(null);
@@ -40,7 +57,16 @@ export function BookImportPanel({ onImported }: { onImported: () => void }) {
     const stashed = takeBookImport();
     if (!stashed) return;
     setPicked([{ bookId: stashed.bookId, title: stashed.title, page: stashed.page }]);
-    setQuery(stashed.title);
+    setHits([stashed]);
+    const highlighted = stashed.snippet
+      .filter((part) => part.highlight)
+      .map((part) => part.text)
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim();
+    setQuery(highlighted || stashed.title);
+    const detected = detectExtractType(`${highlighted}\n${stashed.snippet.map((part) => part.text).join(" ")}`);
+    if (detected) setType(detected);
   }, []);
 
   useEffect(() => {
@@ -72,7 +98,13 @@ export function BookImportPanel({ onImported }: { onImported: () => void }) {
     setBusy("search");
     setError(null);
     try {
-      setHits(await libraryApi.searchBooks(query));
+      const found = await libraryApi.searchBooks(query);
+      setHits(found);
+      if (!typeTouched) {
+        const blob = found.map((hit) => hit.snippet.map((part) => part.text).join(" ")).join("\n");
+        const detected = detectExtractType(`${blob}\n${query}`);
+        if (detected) setType(detected);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Search failed");
     } finally {
@@ -80,15 +112,57 @@ export function BookImportPanel({ onImported }: { onImported: () => void }) {
     }
   }
 
+  function entryTarget(): string {
+    const highlights = picked
+      .flatMap((page) => {
+        const hit = hits.find((item) => item.bookId === page.bookId && item.page === page.page);
+        return hit?.snippet.filter((part) => part.highlight).map((part) => part.text) ?? [];
+      })
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (highlights.length >= 2) return highlights.slice(0, 120);
+    const typed = query.trim();
+    const bookTitles = new Set(picked.map((page) => page.title.trim().toLowerCase()));
+    if (typed && !bookTitles.has(typed.toLowerCase())) return typed.slice(0, 120);
+    return "";
+  }
+
+  function chooseType(next: libraryApi.ExtractType) {
+    setTypeTouched(true);
+    setType(next);
+    if (!draft) return;
+    let data: unknown;
+    try {
+      data = JSON.parse(dataText);
+    } catch {
+      setDraft({ ok: false, name, data: {}, issues: ["The data is not valid JSON."], warnings: [] });
+      return;
+    }
+    const redraft = withNameWarning(coerceDraft(next, { name, data }), targetText);
+    setDraft(redraft);
+    if (redraft.name) setName(redraft.name);
+    if (redraft.ok) setDataText(JSON.stringify(redraft.data, null, 2));
+  }
+
   async function extract(body: Parameters<typeof libraryApi.extractFromPages>[0]) {
     setBusy("extract");
     setError(null);
     setSaved(null);
+    const target = body.target?.trim() ?? "";
+    setTargetText(target);
     try {
       const result = await libraryApi.extractFromPages(body);
-      setDraft(result.draft);
-      setName(result.draft.name);
-      setDataText(JSON.stringify(result.draft.data, null, 2));
+      const detected = result.detectedType;
+      setDetectedType(detected);
+      const useType = !typeTouched && detected ? detected : body.type;
+      if (useType !== type) setType(useType);
+      const sourcePayload = isModelRecord(result.model) ? result.model : { name: result.draft.name, data: result.draft.data };
+      const nextDraft =
+        useType === body.type ? result.draft : withNameWarning(coerceDraft(useType, sourcePayload), target);
+      setDraft(nextDraft);
+      setName(nextDraft.name);
+      setDataText(JSON.stringify(nextDraft.data ?? {}, null, 2));
       setSource(result.bookSource);
       setExcerpts(result.pages);
     } catch (err) {
@@ -106,7 +180,7 @@ export function BookImportPanel({ onImported }: { onImported: () => void }) {
     } catch {
       return { ok: false, name, data: {}, issues: ["The data is not valid JSON."], warnings: [] };
     }
-    return coerceDraft(type, { name, data });
+    return withNameWarning(coerceDraft(type, { name, data }), targetText);
   }
 
   const review = draft ? reviewed() : null;
@@ -129,14 +203,27 @@ export function BookImportPanel({ onImported }: { onImported: () => void }) {
   }
 
   const selectedBook = books.find((book) => book.id === bookId);
+  const saveReason = review && !review.ok ? (review.issues[0] ?? "This draft does not match the selected type.") : null;
 
   return (
     <div className="panel import-panel" data-book-import style={{ marginTop: "1rem" }}>
       <h3>Import from your books</h3>
       <p className="lede">
-        Search a page, or point at a short page range. The model fills a {type} draft for you to edit. It is not saved
-        until you click Save.
+        Search a page, or point at a short page range. The model fills a {typeLabel(type).toLowerCase()} draft for you
+        to edit. It is not saved until you click Save. The content type below is for this import and does not follow
+        the form further down the page.
       </p>
+      <label style={{ display: "block", margin: "0.6rem 0" }}>
+        Content type{" "}
+        <select data-extract-type value={type} onChange={(event) => chooseType(event.target.value as libraryApi.ExtractType)}>
+          {TYPES.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {detectedType === type && <p className="lede">Detected a {typeLabel(type).toLowerCase()} from the page.</p>}
       {!status.llm && <p>Set a model in Admin settings before extracting. Search still works.</p>}
 
       <form onSubmit={onSearch} style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "end" }}>
@@ -197,28 +284,26 @@ export function BookImportPanel({ onImported }: { onImported: () => void }) {
         </label>
       </div>
 
-      <label style={{ display: "block", marginTop: "0.6rem" }}>
-        Extract as{" "}
-        <select value={type} onChange={(event) => setType(event.target.value as libraryApi.ExtractType)}>
-          {TYPES.map((option) => (
-            <option key={option.id} value={option.id}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-      </label>
       <p>
         <button
           type="button"
           disabled={!status.llm || busy !== null || (picked.length === 0 && (!bookId || !pageStart))}
           onClick={() => {
+            const target = entryTarget();
             if (picked.length > 0) {
-              void extract({ type, pages: picked });
+              void extract({ type, pages: picked, ...(target ? { target } : {}) });
               return;
             }
             const start = Number(pageStart);
             const end = pageEnd.trim() ? Number(pageEnd) : start;
-            void extract({ type, bookId, title: selectedBook?.title, pageStart: start, pageEnd: end });
+            void extract({
+              type,
+              bookId,
+              title: selectedBook?.title,
+              pageStart: start,
+              pageEnd: end,
+              ...(target ? { target } : {}),
+            });
           }}
         >
           {busy === "extract" ? "Reading pages…" : "Extract"}
@@ -246,7 +331,7 @@ export function BookImportPanel({ onImported }: { onImported: () => void }) {
             <input value={name} onChange={(event) => setName(event.target.value)} style={{ width: "100%" }} />
           </label>
           <label style={{ display: "block", marginTop: "0.4rem" }}>
-            Data (checked against the {type} schema; unknown fields are dropped)
+            Data (checked against the {typeLabel(type).toLowerCase()} schema)
             <textarea value={dataText} onChange={(event) => setDataText(event.target.value)} rows={14} style={{ width: "100%", fontFamily: "monospace" }} />
           </label>
           {excerpts.some((page) => page.text) && (
@@ -269,9 +354,23 @@ export function BookImportPanel({ onImported }: { onImported: () => void }) {
               ))}
             </details>
           )}
-          <button type="button" disabled={!review.ok || busy !== null} onClick={() => void save()}>
-            {busy === "save" ? "Saving…" : "Save to custom content"}
-          </button>
+          <div style={{ display: "flex", gap: "0.6rem", alignItems: "baseline", flexWrap: "wrap" }}>
+            <button type="button" disabled={!review.ok || busy !== null} onClick={() => void save()}>
+              {busy === "save" ? "Saving…" : "Save to custom content"}
+            </button>
+            {saveReason && (
+              <span data-save-reason style={{ color: "var(--danger)" }}>
+                Save is disabled. {saveReason}
+              </span>
+            )}
+          </div>
+          {review.suggestedType && review.suggestedType !== type && (
+            <p>
+              <button type="button" onClick={() => chooseType(review.suggestedType!)}>
+                Check this as a {typeLabel(review.suggestedType)}
+              </button>
+            </p>
+          )}
         </div>
       )}
       {saved && <p style={{ color: "var(--success, green)" }}>{saved}</p>}
