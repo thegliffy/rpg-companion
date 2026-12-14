@@ -23,6 +23,7 @@ import { SRD_FEATS } from "./srd-feats.js";
 import { SRD_WEAPONS, SRD_ARMOR, SRD_GEAR, weaponDamageText, armorACFormulaText, srdArmorToInventoryArmor } from "./srd-equipment.js";
 import type { EquipmentEntry } from "./srd-class-equipment.js";
 import type { CustomContentType, CustomContentSystem, CustomContent } from "../types.js";
+import { bookSourceSchema } from "./book-source.js";
 import { newEntityId } from "../id.js";
 
 // Structured effect bonuses shared by feats and background features (#100). All manually
@@ -1387,6 +1388,7 @@ export const createCustomContentSchema = z.object({
   system: z.enum(["generic", "dnd5e", "pf2e"]).default("dnd5e"),
   name: z.string().trim().min(1).max(60),
   data: z.unknown(),
+  bookSource: bookSourceSchema.optional(),
 });
 
 // Which custom-content types are meaningful for each game system. PF2e/generic have no
@@ -1463,6 +1465,7 @@ export function customContentDataSchemaFor(type: CustomContentType) {
 export const updateCustomContentSchema = z.object({
   name: z.string().trim().min(1).max(60).optional(),
   data: z.unknown().optional(),
+  bookSource: bookSourceSchema.nullable().optional(),
 });
 
 // Bulk upload (#123) -- one system per pack, since a homebrew pack realistically targets one

@@ -41,6 +41,8 @@ import * as adminApi from "../api/admin";
 import { useAuth } from "../context/AuthContext";
 import { cardRaised } from "../styles";
 import { GrimoireImportPanel } from "../components/GrimoireImportPanel";
+import { BookImportPanel } from "../components/BookImportPanel";
+import { ViewInBookLink } from "../components/BookCitations";
 
 const box: React.CSSProperties = { ...cardRaised, marginBottom: "1rem" };
 
@@ -2936,6 +2938,7 @@ export function CustomContentManager({
       </div>
 
       <GrimoireImportPanel isAdmin={user?.role === "admin"} onImported={refresh} />
+      <BookImportPanel onImported={refresh} />
 
       <div style={box}>
         <h3>{canManageAllContent ? "All items" : "My items"}</h3>
@@ -2949,7 +2952,8 @@ export function CustomContentManager({
               >
                 <span>
                   <strong>{item.name}</strong> ({SYSTEM_LABELS[item.system]} {TYPE_LABELS[item.type]}) — {item.status} — by{" "}
-                  {item.createdByUsername}
+                  {item.createdByUsername}{" "}
+                  <ViewInBookLink source={item.bookSource} />
                 </span>
                 <span>
                   <button type="button" onClick={() => startEditById(item.id)}>
@@ -2968,7 +2972,8 @@ export function CustomContentManager({
             {items.map((item) => (
               <div key={item.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0.3rem 0", borderBottom: "1px solid var(--border-faint)" }}>
                 <span>
-                  <strong>{item.name}</strong> ({SYSTEM_LABELS[item.system]} {TYPE_LABELS[item.type]}) — {item.status}
+                  <strong>{item.name}</strong> ({SYSTEM_LABELS[item.system]} {TYPE_LABELS[item.type]}) — {item.status}{" "}
+                  <ViewInBookLink source={item.bookSource} />
                 </span>
                 <span>
                   <button type="button" onClick={() => startEdit(item)}>

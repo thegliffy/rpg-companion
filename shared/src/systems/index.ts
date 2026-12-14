@@ -25,6 +25,8 @@ export * from "./srd-beasts.js";
 export * from "./srd-familiars.js";
 export * from "./srd-invocations.js";
 export * from "./custom-content.js";
+export * from "./book-source.js";
+export * from "./book-import.js";
 export * from "./crit.js";
 export * from "./roll-present.js";
 export * from "./dice-mesh.js";

@@ -83,8 +83,25 @@ export async function reassignCharacterOwner(id: number, ownerUserId: number): P
 export interface AiSettings {
   llmUrl: string;
   llmModel: string;
+  llmApiKeySet: boolean;
+  llmApiKeyMasked: string;
+  llmBasicUser: string;
+  llmBasicPasswordSet: boolean;
+  llmBasicPasswordMasked: string;
   comfyUrl: string;
   comfyCheckpoint: string;
+}
+
+export interface AiSettingsUpdate {
+  llmUrl?: string;
+  llmModel?: string;
+  llmApiKey?: string;
+  clearLlmApiKey?: boolean;
+  llmBasicUser?: string;
+  llmBasicPassword?: string;
+  clearLlmBasicPassword?: boolean;
+  comfyUrl?: string;
+  comfyCheckpoint?: string;
 }
 
 export interface AiTestResult {
@@ -97,7 +114,7 @@ export async function getAiSettings(): Promise<AiSettings> {
   return data.settings;
 }
 
-export async function saveAiSettings(settings: Partial<AiSettings>): Promise<AiSettings> {
+export async function saveAiSettings(settings: AiSettingsUpdate): Promise<AiSettings> {
   const data = await parseOrThrow(
     await fetch("/api/admin/settings/ai", {
       method: "PUT",
@@ -106,6 +123,22 @@ export async function saveAiSettings(settings: Partial<AiSettings>): Promise<AiS
     }),
   );
   return data.settings;
+}
+
+export async function loadAiModels(draft: {
+  llmUrl?: string;
+  llmApiKey?: string;
+  llmBasicUser?: string;
+  llmBasicPassword?: string;
+}): Promise<string[]> {
+  const data = await parseOrThrow(
+    await fetch("/api/admin/settings/ai/models", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(draft),
+    }),
+  );
+  return Array.isArray(data.models) ? data.models : [];
 }
 
 export async function testAiSettings(): Promise<AiTestResult> {

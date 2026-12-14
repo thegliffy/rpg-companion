@@ -36,6 +36,7 @@ import * as randomApi from "../api/randomEncounters";
 import { useCustomContent } from "../hooks/useCustomContent";
 import { modalDialog, modalOverlay } from "../styles";
 import { MonsterStatblock } from "./MonsterStatblock";
+import { LookUpInBooks, ViewInBookLink } from "./BookCitations";
 
 const SOURCE_LABEL: Record<EncounterSource, string> = {
   srd: "SRD",
@@ -535,6 +536,14 @@ export function RandomEncounterPanel({
                       <button type="button" className="linkish" onClick={() => openStatblock(slot)}>
                         {encounterCombatantName(result.slots, index)}
                       </button>
+                      <LookUpInBooks query={slot.name} />
+                      <ViewInBookLink
+                        source={
+                          slot.source === "custom"
+                            ? customMonsters.find((monster) => `custom-${monster.id}` === slot.monsterId)?.bookSource
+                            : null
+                        }
+                      />
                       <small>
                         {" "}
                         CR {formatMonsterCR(slot.cr)} · HP {slot.hp} · AC {slot.ac} · {slot.xp} XP · {SOURCE_LABEL[slot.source]}
@@ -630,7 +639,12 @@ export function RandomEncounterPanel({
               )}
             </div>
             {statError && <p style={{ color: "var(--danger)" }}>{statError}</p>}
-            {statblock && <MonsterStatblock monster={statblock} />}
+            {statblock && (
+              <MonsterStatblock
+                monster={statblock}
+                bookSource={customMonsters.find((monster) => `custom-${monster.id}` === statblock.id)?.bookSource}
+              />
+            )}
           </div>
         </div>
       )}

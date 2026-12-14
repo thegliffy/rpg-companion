@@ -11,6 +11,7 @@ import { ThemePicker } from "../components/ThemePicker";
 import { DiceModelPicker } from "../components/DiceModelPicker";
 import { NotesSection } from "../components/NotesSection";
 import { InitiativeTracker } from "../components/InitiativeTracker";
+import { BooksPanel } from "../components/BooksPanel";
 
 /* GUI rework: the home page used to be one long grid where play panels (characters, dice,
  * notes) and account settings (theme, dice model, password, API tokens) all competed as
@@ -27,12 +28,14 @@ export function CampaignList({
   onOpenCharacter,
   onCreateCharacter,
   onOpenMonster,
+  onOpenContent,
   initialTab = "play",
 }: {
   onOpenCampaign: (id: number) => void;
   onOpenCharacter: (id: number) => void;
   onCreateCharacter: () => void;
   onOpenMonster?: (monsterId: string) => void;
+  onOpenContent?: () => void;
   /** Where to land (#gui-rework): the header's Settings button opens straight into settings. */
   initialTab?: HomeTab;
 }) {
@@ -179,6 +182,12 @@ export function CampaignList({
             )}
           </div>
 
+          {isDM && (
+            <section className="panel" style={{ gridColumn: "1 / -1" }}>
+              <h2 className="panel__title">My books</h2>
+              <BooksPanel onImport={onOpenContent} />
+            </section>
+          )}
           <DiceRoller campaignId={null} />
           {user && <NotesSection campaignId={null} currentUserId={user.id} role={null} />}
           <InitiativeTracker campaignId={null} role={null} onOpenMonster={onOpenMonster} />

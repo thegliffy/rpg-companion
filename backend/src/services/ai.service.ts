@@ -9,7 +9,8 @@
 // - The Comfy graph is built in code (not loaded from a saved workflow file) so the backend
 //   has no dependency on files outside the container. Only core nodes are used.
 import { getCharacterRow } from "./characters.service.js";
-import { getAiSettings } from "./settings.service.js";
+import { getAiSettings, getAiSecrets } from "./settings.service.js";
+import { completeChat, LlmError } from "./llm/client.js";
 import { savePortrait } from "../lib/portraits.js";
 
 // Backends are resolved per-call through the settings service (admin Settings page), with env
@@ -99,36 +100,28 @@ function factsBlock(f: CharacterFacts): string {
 }
 
 async function chatCompletion(messages: { role: string; content: string }[]): Promise<string> {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), LLM_TIMEOUT_MS);
+  const settings = getAiSecrets();
   try {
-    const settings = getAiSettings();
-    const res = await fetch(`${settings.llmUrl}/chat/completions`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
+    const result = await completeChat(
+      {
+        baseUrl: settings.llmUrl,
+        model: settings.llmModel,
+        apiKey: settings.llmApiKey,
+        basicUser: settings.llmBasicUser,
+        basicPassword: settings.llmBasicPassword,
+      },
+      messages,
       // Reasoning models spend part of the budget on thinking before answering; keep this
       // generous or the answer gets truncated mid-thought.
-      body: JSON.stringify({ model: settings.llmModel, messages, temperature: 0.9, max_tokens: 4000 }),
-      signal: ctrl.signal,
-    });
-    if (!res.ok) {
-      throw new AiUnavailableError(`LLM backend returned ${res.status}`, 502);
-    }
-    const data = (await res.json()) as {
-      choices?: { message?: { content?: string; reasoning_content?: string } }[];
-    };
-    // Reasoning models (e.g. moneta's Strata qwen) stream their chain-of-thought in
-    // reasoning_content and can return content:null when the budget is spent thinking --
-    // accept either, preferring the final answer.
-    const message = data.choices?.[0]?.message;
-    const text = message?.content ?? message?.reasoning_content;
-    if (!text) throw new AiUnavailableError("LLM backend returned an empty completion", 502);
+      { temperature: 0.9, maxTokens: 4000, timeoutMs: LLM_TIMEOUT_MS },
+    );
+    const text = result.content.trim() ? result.content : result.reasoning;
+    if (!text.trim()) throw new AiUnavailableError("LLM backend returned an empty completion", 502);
     return text.trim();
   } catch (err) {
     if (err instanceof AiUnavailableError) throw err;
+    if (err instanceof LlmError) throw new AiUnavailableError(err.message, err.status === 504 ? 504 : err.status >= 500 ? err.status : 502);
     throw new AiUnavailableError("LLM backend unreachable", 503);
-  } finally {
-    clearTimeout(timer);
   }
 }
 

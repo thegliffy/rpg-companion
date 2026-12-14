@@ -5,6 +5,9 @@ import { useAuth } from "../context/AuthContext";
 import { useCampaignRoom, useSocketEvent } from "../socket/useSocketEvent";
 import { cardRaised } from "../styles";
 import { RandomEncounterPanel } from "./RandomEncounterPanel";
+import { useCustomContent } from "../hooks/useCustomContent";
+import { bookSourceByName } from "shared";
+import { LookUpInBooks, ViewInBookLink } from "./BookCitations";
 
 export function InitiativeTracker({
   campaignId,
@@ -16,6 +19,7 @@ export function InitiativeTracker({
   onOpenMonster?: (monsterId: string) => void;
 }) {
   const { user } = useAuth();
+  const { items: customItems } = useCustomContent();
   const [encounter, setEncounter] = useState<EncounterSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [generatorOpen, setGeneratorOpen] = useState(false);
@@ -99,7 +103,7 @@ export function InitiativeTracker({
                   fontWeight: index === encounter.currentTurnIndex ? "bold" : "normal",
                 }}
               >
-                {c.name} (init{" "}
+                {c.name} <LookUpInBooks query={c.name} /> <ViewInBookLink source={bookSourceByName(customItems, c.name)} /> (init{" "}
                 {isDM ? (
                   <button
                     style={{ padding: "0 2px", background: "none", border: "none", cursor: "pointer", font: "inherit", color: "var(--accent)" }}
@@ -112,7 +116,17 @@ export function InitiativeTracker({
                   c.initiative
                 )}
                 ) &mdash; HP {c.hpCurrent ?? "?"}/{c.hpMax ?? "?"}
-                {c.conditions.length > 0 && <em> [{c.conditions.join(", ")}]</em>}
+                {c.conditions.length > 0 && (
+                  <em>
+                    {" ["}
+                    {c.conditions.map((condition) => (
+                      <span key={condition}>
+                        {condition} <LookUpInBooks query={condition} />{" "}
+                      </span>
+                    ))}
+                    ]
+                  </em>
+                )}
                 {isDM && (
                   <>
                     {" "}

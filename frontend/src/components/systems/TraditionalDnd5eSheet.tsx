@@ -27,6 +27,7 @@ import {
   totalInventoryWeight,
   conditionTags,
   customSpellToSrdShape,
+  bookSourceForId,
   effectiveSpeed,
   conditionSourceFromSheet,
   movementAdjustment,
@@ -38,6 +39,7 @@ import {
   formatEffectDuration,
 } from "shared";
 import { spellComponentMark, withSpellRules } from "shared/spell-rules";
+import { LookUpInBooks, ViewInBookLink } from "../BookCitations";
 import * as charactersApi from "../../api/characters";
 import { useAuth } from "../../context/AuthContext";
 import { InspirationToggle } from "./InspirationControls";
@@ -382,7 +384,12 @@ export function TraditionalDnd5eSheet({
             </div>
             {conditions.length > 0 && (
               <p style={{ margin: "0.4rem 0 0", fontSize: "0.78rem" }}>
-                <strong>Conditions:</strong> {conditions.join(", ")}
+                <strong>Conditions:</strong>{" "}
+                {conditions.map((condition) => (
+                  <span key={condition} style={{ marginRight: "0.45rem" }}>
+                    {condition} <LookUpInBooks query={condition} />
+                  </span>
+                ))}
               </p>
             )}
             {notes.map((note) => (
@@ -504,7 +511,8 @@ export function TraditionalDnd5eSheet({
                   return (
                     <div key={sp.id} className="ts-spell">
                       <div>
-                        <strong>{sp.name || "—"}</strong>{" "}
+                        <strong>{sp.name || "—"}</strong> <LookUpInBooks query={sp.name} />{" "}
+                        <ViewInBookLink source={bookSourceForId(customSpells, sp.srdId)} />{" "}
                         <span className="ts-muted">
                           ({sp.level === 0 ? "cantrip" : `L${sp.level}`}
                           {sp.atWill ? ", at will" : ""}

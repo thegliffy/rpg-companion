@@ -203,13 +203,61 @@ export type CreateRollInput = z.infer<typeof createRollSchema>;
 
 // Admin AI settings (Settings page). All fields optional so PATCH can update a subset; the
 // backend validates URLs/models against the live backends' own shape (see settings.service).
+// API keys and basic-auth passwords are write-only: a blank value keeps the saved secret,
+// and the clear flags remove it. The response never includes either secret.
 export const aiSettingsSchema = z.object({
   llmUrl: z.string().trim().url().max(300).optional(),
   llmModel: z.string().trim().max(200).optional(),
+  llmApiKey: z.string().max(500).optional(),
+  clearLlmApiKey: z.boolean().optional(),
+  llmBasicUser: z.string().trim().max(200).optional(),
+  llmBasicPassword: z.string().max(500).optional(),
+  clearLlmBasicPassword: z.boolean().optional(),
   comfyUrl: z.string().trim().url().max(300).optional(),
   comfyCheckpoint: z.string().trim().max(300).optional(),
 });
 export type AiSettingsInput = z.infer<typeof aiSettingsSchema>;
+
+export interface AiSettingsPublic {
+  llmUrl: string;
+  llmModel: string;
+  llmApiKeySet: boolean;
+  llmApiKeyMasked: string;
+  llmBasicUser: string;
+  llmBasicPasswordSet: boolean;
+  llmBasicPasswordMasked: string;
+  comfyUrl: string;
+  comfyCheckpoint: string;
+}
+
+/** What the browser is allowed to see. The raw key and password are never copied across. */
+export function toPublicAiSettings(input: {
+  llmUrl: string;
+  llmModel: string;
+  llmApiKey: string;
+  llmBasicUser: string;
+  llmBasicPassword: string;
+  comfyUrl: string;
+  comfyCheckpoint: string;
+}): AiSettingsPublic {
+  return {
+    llmUrl: input.llmUrl,
+    llmModel: input.llmModel,
+    llmApiKeySet: input.llmApiKey !== "",
+    llmApiKeyMasked: maskSecret(input.llmApiKey),
+    llmBasicUser: input.llmBasicUser,
+    llmBasicPasswordSet: input.llmBasicPassword !== "",
+    llmBasicPasswordMasked: maskSecret(input.llmBasicPassword),
+    comfyUrl: input.comfyUrl,
+    comfyCheckpoint: input.comfyCheckpoint,
+  };
+}
+
+export function maskSecret(secret: string): string {
+  if (!secret) return "";
+  if (secret.length < 8) return "••••••••";
+  return `••••${secret.slice(-4)}`;
+}
 
 // NPC roster CRUD. All fields optional on create except name; the generate endpoint fills
 // the prose fields from a one-line seed (or nothing at all).

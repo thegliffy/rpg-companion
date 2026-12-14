@@ -133,6 +133,7 @@ function App() {
             onCreateCharacter={() =>
               openView({ name: "create-character", campaignId: null, back: { name: "home" } })
             }
+            onOpenContent={() => openView({ name: "custom-content" })}
           />
         )}
         {shown.name === "settings" && (
@@ -146,6 +147,7 @@ function App() {
             onCreateCharacter={() =>
               openView({ name: "create-character", campaignId: null, back: { name: "home" } })
             }
+            onOpenContent={() => openView({ name: "custom-content" })}
           />
         )}
         {shown.name === "campaign" && (
@@ -163,6 +165,7 @@ function App() {
                 back: { name: "campaign", campaignId: shown.campaignId },
               })
             }
+            onOpenContent={() => openView({ name: "custom-content", back: { name: "campaign", campaignId: shown.campaignId } })}
           />
         )}
         {shown.name === "character" && (

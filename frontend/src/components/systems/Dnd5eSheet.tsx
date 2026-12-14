@@ -27,6 +27,7 @@ import {
   DND5E_SKILLS,
   DND5E_CONDITIONS,
   DND5E_CONDITION_LABELS,
+  bookSourceForId,
   DND5E_ALIGNMENTS,
   DND5E_CLASSES,
   SRD_RACES,
@@ -149,6 +150,7 @@ import {
 } from "shared";
 import { characterToDraft, draftsEqual, type CharacterDraft } from "shared";
 import { spellComponentMark, withSpellRules } from "shared/spell-rules";
+import { LookUpInBooks, ViewInBookLink } from "../BookCitations";
 import * as charactersApi from "../../api/characters";
 import { bootCharacterDraft, normalizeDndDraft, type CharacterBoot } from "../../characterDraft";
 import { useCharacterConflict } from "../../hooks/useCharacterConflict";
@@ -2624,6 +2626,7 @@ export function Dnd5eSheet({
                         <label key={c} style={{ display: "flex", alignItems: "center", gap: "0.3rem", breakInside: "avoid" }}>
                           <input type="checkbox" checked={sheet.conditions.includes(c)} onChange={() => toggleCondition(c)} />
                           {DND5E_CONDITION_LABELS[c]}
+                          <LookUpInBooks query={DND5E_CONDITION_LABELS[c]} />
                         </label>
                       ))}
                     </div>
@@ -3567,6 +3570,7 @@ export function Dnd5eSheet({
               <label key={c} style={{ display: "flex", alignItems: "center", gap: "0.3rem", breakInside: "avoid" }}>
                 <input type="checkbox" checked={sheet.conditions.includes(c)} onChange={() => toggleCondition(c)} />
                 {DND5E_CONDITION_LABELS[c]}
+                <LookUpInBooks query={DND5E_CONDITION_LABELS[c]} />
               </label>
             ))}
           </div>
@@ -3968,6 +3972,8 @@ export function Dnd5eSheet({
             <div key={sp.id} className={`spell-card${preparedOrCantrip ? " is-ready" : ""}`} style={{ ...card, marginBottom: "0.5rem" }}>
               <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
                 <strong style={{ minWidth: "8rem" }}>{sp.name || "(unnamed)"}</strong>
+                <LookUpInBooks query={sp.name} />
+                <ViewInBookLink source={bookSourceForId(customSpells, sp.srdId)} />
                 {sp.level !== 0 && !sp.atWill && !sp.prepared && <span style={badge}>Not prepared</span>}
                 {isCustom && (
                   <>

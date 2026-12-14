@@ -3,7 +3,9 @@ import { db } from "../db/client.js";
 import { customContent, users } from "../db/schema.js";
 import {
   CUSTOM_CONTENT_TYPES_BY_SYSTEM,
+  bookSourceSchema,
   customContentDataSchemaFor,
+  type BookSource,
   type CustomContent,
   type CustomContentType,
   type CustomContentSystem,
@@ -13,6 +15,16 @@ import {
 } from "shared";
 import { describeSchemaIssues } from "../lib/schemaErrors.js";
 import { removeGeneratedImage } from "../lib/portraits.js";
+
+function parseBookSource(raw: string | null): BookSource | null {
+  if (!raw) return null;
+  try {
+    const parsed = bookSourceSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
 
 function toCustomContent(row: typeof customContent.$inferSelect, creatorUsername: string): CustomContent {
   return {
@@ -24,6 +36,7 @@ function toCustomContent(row: typeof customContent.$inferSelect, creatorUsername
     name: row.name,
     data: JSON.parse(row.data),
     imageFilename: row.imageFilename,
+    bookSource: parseBookSource(row.bookSource),
     status: row.status as CustomContent["status"],
     approvedByUserId: row.approvedByUserId,
     approvedAt: row.approvedAt,
@@ -90,6 +103,7 @@ export function listAllCustomContent(): AdminContentSummary[] {
       createdByUserId: customContent.createdByUserId,
       createdByUsername: users.username,
       name: customContent.name,
+      bookSource: customContent.bookSource,
       status: customContent.status,
       approvedByUserId: customContent.approvedByUserId,
       approvedAt: customContent.approvedAt,
@@ -102,6 +116,7 @@ export function listAllCustomContent(): AdminContentSummary[] {
     ...r,
     type: r.type as CustomContentType,
     system: r.system as CustomContentSystem,
+    bookSource: parseBookSource(r.bookSource),
     status: r.status as CustomContentStatus,
   }));
 }
@@ -112,19 +127,28 @@ export async function createCustomContent(
   system: CustomContentSystem,
   name: string,
   data: unknown,
+  bookSource?: BookSource | null,
 ) {
   const [created] = await db
     .insert(customContent)
-    .values({ type, system, createdByUserId: userId, name, data: JSON.stringify(data) })
+    .values({
+      type,
+      system,
+      createdByUserId: userId,
+      name,
+      data: JSON.stringify(data),
+      bookSource: bookSource ? JSON.stringify(bookSource) : null,
+    })
     .returning();
   return created;
 }
 
-export async function updateCustomContent(id: number, updates: { name?: string; data?: unknown; imageFilename?: string | null }) {
-  const values: { name?: string; data?: string; imageFilename?: string | null } = {};
+export async function updateCustomContent(id: number, updates: { name?: string; data?: unknown; imageFilename?: string | null; bookSource?: BookSource | null }) {
+  const values: { name?: string; data?: string; imageFilename?: string | null; bookSource?: string | null } = {};
   if (updates.name !== undefined) values.name = updates.name;
   if (updates.data !== undefined) values.data = JSON.stringify(updates.data);
   if (updates.imageFilename !== undefined) values.imageFilename = updates.imageFilename;
+  if (updates.bookSource !== undefined) values.bookSource = updates.bookSource ? JSON.stringify(updates.bookSource) : null;
   const [updated] = await db.update(customContent).set(values).where(eq(customContent.id, id)).returning();
   return updated;
 }

@@ -169,6 +169,13 @@
       "when": 1797210746657,
       "tag": "0023_saved_encounters",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1797210846657,
+      "tag": "0024_book_source",
+      "breakpoints": true
     }
   ]
 }

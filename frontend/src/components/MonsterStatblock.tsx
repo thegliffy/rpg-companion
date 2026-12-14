@@ -1,7 +1,8 @@
 import { abilityModifier, formatModifier, formatMonsterCR } from "shared";
-import type { SrdMonster } from "shared";
+import type { BookSource, SrdMonster } from "shared";
 import { AttackRollControl } from "./systems/AttackRollControl";
 import { cardRaised } from "../styles";
+import { LookUpInBooks, ViewInBookLink } from "./BookCitations";
 
 function speedText(speed: SrdMonster["speed"]): string {
   return Object.entries(speed)
@@ -20,10 +21,14 @@ function sensesText(senses: SrdMonster["senses"]): string {
 
 /** The bestiary stat block. Shared with the random-encounter panel so a generated
  * monster opens the same layout the bestiary uses. */
-export function MonsterStatblock({ monster }: { monster: SrdMonster }) {
+export function MonsterStatblock({ monster, bookSource }: { monster: SrdMonster; bookSource?: BookSource | null }) {
   return (
     <div style={cardRaised}>
-      <h2 style={{ marginBottom: 0, fontFamily: "var(--font-display)" }}>{monster.name}</h2>
+      <div style={{ display: "flex", gap: "0.6rem", alignItems: "baseline", flexWrap: "wrap" }}>
+        <h2 style={{ marginBottom: 0, fontFamily: "var(--font-display)" }}>{monster.name}</h2>
+        <LookUpInBooks query={monster.name} />
+      </div>
+      <ViewInBookLink source={bookSource} />
       <p style={{ marginTop: "0.2rem", fontStyle: "italic", color: "var(--text-muted)" }}>
         {monster.size} {monster.type}, {monster.alignment}
       </p>

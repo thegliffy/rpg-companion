@@ -212,6 +212,9 @@ export const customContent = sqliteTable("custom_content", {
   data: text("data").notNull(),
   // Generated art filename (same storage dir as character portraits), null when none.
   imageFilename: text("image_filename"),
+  // JSON book citation (book id, title, page, Grimoire reader URL). Null when the entry
+  // was not imported from a page. Kept off `data` so editing the stat block does not drop it.
+  bookSource: text("book_source"),
   status: text("status", { enum: ["pending", "approved"] }).notNull().default("pending"),
   approvedByUserId: integer("approved_by_user_id").references(() => users.id),
   approvedAt: text("approved_at"),

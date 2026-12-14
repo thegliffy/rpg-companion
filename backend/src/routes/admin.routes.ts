@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { updateUserRoleSchema, resetUserPasswordSchema, reassignCharacterOwnerSchema, aiSettingsSchema } from "shared";
-import { getAiSettings, setAiSettings } from "../services/settings.service.js";
+import { getAiSecrets, getPublicAiSettings, setAiSettings } from "../services/settings.service.js";
+import { listModels, LlmError, type LlmEndpoint } from "../services/llm/client.js";
 import { requireAuth, requireAdmin } from "../middleware/auth.js";
 import {
   listUsers,
@@ -139,8 +140,19 @@ adminRouter.delete("/users/:id", async (req, res) => {
 // (saved overrides, falling back to env defaults); PUT upserts a subset. The test endpoints
 // ping each backend so the Settings page can show which one is broken before you generate.
 
+function llmEndpoint(overrides?: { baseUrl?: string; apiKey?: string; basicUser?: string; basicPassword?: string }): LlmEndpoint {
+  const saved = getAiSecrets();
+  return {
+    baseUrl: overrides?.baseUrl?.trim() || saved.llmUrl,
+    model: saved.llmModel,
+    apiKey: overrides?.apiKey?.trim() || saved.llmApiKey,
+    basicUser: overrides?.basicUser !== undefined ? overrides.basicUser.trim() : saved.llmBasicUser,
+    basicPassword: overrides?.basicPassword !== undefined && overrides.basicPassword !== "" ? overrides.basicPassword : saved.llmBasicPassword,
+  };
+}
+
 adminRouter.get("/settings/ai", (_req, res) => {
-  res.json({ settings: getAiSettings() });
+  res.json({ settings: getPublicAiSettings() });
 });
 
 adminRouter.put("/settings/ai", async (req, res) => {
@@ -152,28 +164,53 @@ adminRouter.put("/settings/ai", async (req, res) => {
   res.json({ settings: await setAiSettings(parsed.data) });
 });
 
+const modelProbeBody = aiSettingsSchema.pick({
+  llmUrl: true,
+  llmApiKey: true,
+  llmBasicUser: true,
+  llmBasicPassword: true,
+}).partial();
+
+adminRouter.post("/settings/ai/models", async (req, res) => {
+  const parsed = modelProbeBody.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid input", issues: parsed.error.issues });
+    return;
+  }
+  const endpoint = llmEndpoint({
+    baseUrl: parsed.data.llmUrl,
+    apiKey: parsed.data.llmApiKey,
+    basicUser: parsed.data.llmBasicUser,
+    basicPassword: parsed.data.llmBasicPassword,
+  });
+  try {
+    const models = await listModels(endpoint, 15_000);
+    res.json({ models });
+  } catch (err) {
+    const detail = err instanceof LlmError ? err.message : "The models endpoint is unreachable.";
+    res.status(502).json({ error: detail });
+  }
+});
+
 adminRouter.get("/settings/ai/test", async (_req, res) => {
-  const settings = getAiSettings();
+  const settings = getAiSecrets();
   const out: { llm: { ok: boolean; detail: string }; comfy: { ok: boolean; detail: string } } = {
     llm: { ok: false, detail: "" },
     comfy: { ok: false, detail: "" },
   };
 
   try {
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 10_000);
-    const r = await fetch(`${settings.llmUrl}/models`, { signal: ctrl.signal });
-    clearTimeout(t);
-    if (r.ok) {
-      const data = (await r.json()) as { data?: { id: string }[] };
-      const ids = (data.data ?? []).map((m) => m.id);
-      const found = ids.includes(settings.llmModel);
-      out.llm = { ok: found, detail: found ? `model present (${settings.llmModel})` : `reachable, but model not loaded. Loaded: ${ids.join(", ") || "none"}` };
-    } else {
-      out.llm = { ok: false, detail: `HTTP ${r.status}` };
-    }
+    const ids = await listModels(llmEndpoint(), 10_000);
+    const found = ids.includes(settings.llmModel);
+    const auth = settings.llmBasicUser ? (settings.llmApiKey ? "HTTP basic auth plus API key" : "HTTP basic auth") : settings.llmApiKey ? "bearer token" : "no auth";
+    out.llm = {
+      ok: found,
+      detail: found
+        ? `model present (${settings.llmModel}); ${auth}`
+        : `reachable, but model not loaded. Loaded: ${ids.join(", ") || "none"}`,
+    };
   } catch (err) {
-    out.llm = { ok: false, detail: err instanceof Error ? err.message : "unreachable" };
+    out.llm = { ok: false, detail: err instanceof LlmError ? err.message : err instanceof Error ? err.message : "unreachable" };
   }
 
   try {
