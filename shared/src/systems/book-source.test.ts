@@ -5,6 +5,7 @@ import {
   bookSourceForId,
   fallbackQueries,
   grimoireReaderUrl,
+  planFromToolArguments,
   queriesFromModelText,
   queriesFromToolArguments,
   snippetParts,
@@ -72,6 +73,14 @@ describe("search queries", () => {
       "title fireball",
       "grappling rules",
     ]);
+  });
+
+  it("keeps a book title and a core-book hint from the planner", () => {
+    assert.deepEqual(planFromToolArguments({ queries: ["fireball"], book: "Player's Handbook", bookType: "PHB" }), {
+      queries: ["fireball"],
+      book: "Player's Handbook",
+      bookType: "phb",
+    });
   });
 
   it("reads a JSON plan from a model that cannot call tools", () => {

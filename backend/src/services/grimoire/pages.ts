@@ -1,4 +1,4 @@
-import { grimoireReaderUrl, snippetParts, type BookSource } from "shared";
+import { grimoireReaderUrl, snippetParts, tidyTitle, type BookSource } from "shared";
 
 /** A page hit from `GET /api/search`, shaped like Grimoire 1.12.0's documented response. */
 export interface BookPageHit {
@@ -8,6 +8,8 @@ export interface BookPageHit {
   snippet: { text: string; highlight: boolean }[];
   url: string;
   gameSystem: string;
+  /** Present after local re-ranking. Reasons are for tuning; they are not shown as the answer. */
+  rank?: { score: number; reasons: string[] };
 }
 
 export interface LibraryBook {
@@ -23,13 +25,13 @@ export function pageHitsFromSearch(body: unknown, baseUrl: string): BookPageHit[
     if (!isRecord(row)) continue;
     const bookId = stringOf(row.id).trim();
     const page = numberOf(row.page_number);
-    const title = stringOf(row.title).trim() || "Untitled book";
+    const title = tidyTitle(stringOf(row.title)) || "Untitled book";
     if (!bookId || page == null || page < 1) continue;
     hits.push({
       bookId,
       title: title.slice(0, 300),
       page,
-      snippet: snippetParts(stringOf(row.snippet)),
+      snippet: tidySnippet(snippetParts(stringOf(row.snippet))),
       url: grimoireReaderUrl(baseUrl, bookId, page),
       gameSystem: stringOf(row.game_system),
     });
@@ -57,7 +59,7 @@ export function booksFromList(body: unknown): LibraryBook[] {
   for (const row of rows) {
     if (!isRecord(row)) continue;
     const id = stringOf(row.id).trim();
-    const title = stringOf(row.title).trim();
+    const title = tidyTitle(stringOf(row.title));
     if (!id || !title) continue;
     const pageCount = numberOf(row.page_count);
     books.push({ id, title: title.slice(0, 300), pageCount });
@@ -82,6 +84,18 @@ export function sourceForPages(baseUrl: string, bookId: string, title: string, p
     ...(pageEnd != null && pageEnd !== page ? { pageEnd } : {}),
     url: grimoireReaderUrl(baseUrl, bookId, page),
   };
+}
+
+export function searchTotal(body: unknown): number | null {
+  if (!isRecord(body) || typeof body.total !== "number" || !Number.isFinite(body.total)) return null;
+  return Math.max(0, Math.trunc(body.total));
+}
+
+function tidySnippet(parts: { text: string; highlight: boolean }[]): { text: string; highlight: boolean }[] {
+  return parts.map((part) => ({
+    highlight: part.highlight,
+    text: part.text.replace(/[ \t\u00a0]{2,}/g, " ").replace(/\s*\n\s*/g, " "),
+  }));
 }
 
 function stringOf(value: unknown): string {

@@ -19,7 +19,8 @@ const TYPE_LABELS: Record<string, string> = {
 export function GrimoireImportPanel({ isAdmin, onImported }: { isAdmin: boolean; onImported: () => void }) {
   const [config, setConfig] = useState<grimoireApi.GrimoirePublicConfig | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [schemaId, setSchemaId] = useState("dnd-5e-2014");
+  const [schemaId, setSchemaId] = useState("");
+  const [catalog, setCatalog] = useState<"idle" | "loading" | "empty" | "ready">("idle");
   const [packs, setPacks] = useState<grimoireApi.GrimoirePack[]>([]);
   const [types, setTypes] = useState<grimoireApi.GrimoireContentType[]>([]);
   const [rulesets, setRulesets] = useState<grimoireApi.GrimoireRuleset[]>([]);
@@ -41,7 +42,6 @@ export function GrimoireImportPanel({ isAdmin, onImported }: { isAdmin: boolean;
       .then((next) => {
         setConfig(next);
         setAutoApprove(next.autoApprove);
-        if (next.baseUrl) setSchemaId((current) => current || "dnd-5e-2014");
       })
       .catch((err) => setLoadError(err instanceof Error ? err.message : "Could not check Grimoire"));
   }, []);
@@ -49,16 +49,42 @@ export function GrimoireImportPanel({ isAdmin, onImported }: { isAdmin: boolean;
   useEffect(() => {
     if (!config?.configured) return;
     let cancelled = false;
-    Promise.all([
-      grimoireApi.listGrimoirePacks(schemaId).catch(() => [] as grimoireApi.GrimoirePack[]),
-      grimoireApi.listGrimoireTypes(schemaId).catch(() => [] as grimoireApi.GrimoireContentType[]),
-      grimoireApi.listGrimoireRulesets().catch(() => [] as grimoireApi.GrimoireRuleset[]),
-    ]).then(([nextPacks, nextTypes, nextRulesets]) => {
+    setCatalog("loading");
+    Promise.allSettled([grimoireApi.listGrimoirePacks(), grimoireApi.listGrimoireRulesets()]).then(([packResult, rulesetResult]) => {
       if (cancelled) return;
+      const nextPacks = packResult.status === "fulfilled" ? packResult.value : [];
+      const nextRulesets = rulesetResult.status === "fulfilled" ? rulesetResult.value : [];
       setPacks(nextPacks);
-      setTypes(nextTypes);
       setRulesets(nextRulesets);
+      if (packResult.status === "rejected" && rulesetResult.status === "rejected") {
+        setError(packResult.reason instanceof Error ? packResult.reason.message : "Could not list Grimoire content packs.");
+        setCatalog("ready");
+        return;
+      }
+      const schemaIds = [...new Set(nextPacks.map((pack) => pack.schemaId).filter(Boolean))];
+      const preferred = schemaIds.includes("dnd-5e-2014") ? "dnd-5e-2014" : (schemaIds[0] ?? "");
+      setSchemaId(preferred);
+      setCatalog(nextPacks.length === 0 && nextRulesets.length === 0 ? "empty" : "ready");
     });
+    return () => {
+      cancelled = true;
+    };
+  }, [config?.configured]);
+
+  useEffect(() => {
+    if (!config?.configured || !schemaId) {
+      setTypes([]);
+      return;
+    }
+    let cancelled = false;
+    grimoireApi
+      .listGrimoireTypes(schemaId)
+      .then((next) => {
+        if (!cancelled) setTypes(next);
+      })
+      .catch(() => {
+        if (!cancelled) setTypes([]);
+      });
     return () => {
       cancelled = true;
     };
@@ -71,7 +97,7 @@ export function GrimoireImportPanel({ isAdmin, onImported }: { isAdmin: boolean;
   }, [types]);
 
   const schemas = useMemo(() => {
-    const ids = new Set<string>(["dnd-5e-2014"]);
+    const ids = new Set<string>();
     for (const pack of packs) if (pack.schemaId) ids.add(pack.schemaId);
     return [...ids];
   }, [packs]);
@@ -80,6 +106,7 @@ export function GrimoireImportPanel({ isAdmin, onImported }: { isAdmin: boolean;
   const packSource = rulesetId ? "" : source;
 
   async function runBrowse(nextPage: number) {
+    if (!schemaId && !rulesetId) return;
     setBusy("browse");
     setError(null);
     setPreview(null);
@@ -117,7 +144,7 @@ export function GrimoireImportPanel({ isAdmin, onImported }: { isAdmin: boolean;
 
   async function runPreview() {
     const ids = [...selected];
-    if (ids.length === 0) return;
+    if (ids.length === 0 || !schemaId) return;
     setBusy("preview");
     setError(null);
     try {
@@ -131,7 +158,7 @@ export function GrimoireImportPanel({ isAdmin, onImported }: { isAdmin: boolean;
 
   async function runImport() {
     const ids = [...selected];
-    if (ids.length === 0) return;
+    if (ids.length === 0 || !schemaId) return;
     setBusy("import");
     setError(null);
     try {
@@ -161,7 +188,20 @@ export function GrimoireImportPanel({ isAdmin, onImported }: { isAdmin: boolean;
           </a>
         </p>
       )}
-      {config?.configured && (
+      {config?.configured && catalog === "loading" && <p className="lede">Checking Grimoire content packs…</p>}
+      {config?.configured && catalog === "empty" && (
+        <div data-grimoire-empty>
+          <p style={{ margin: 0, fontSize: "0.9rem" }}>
+            No content packs are installed in Grimoire. An admin adds them in Grimoire under <strong>Content packs</strong>,
+            then <strong>Browse</strong>, or drops a pack in <code>character-content</code> and reloads.
+          </p>
+          <p style={{ margin: "0.6rem 0 0", fontSize: "0.9rem", color: "var(--text-muted)" }}>
+            To take a spell, monster, or item from a book instead, use <strong>Import from your books</strong> below. That
+            reads the pages with your model and does not need a content pack.
+          </p>
+        </div>
+      )}
+      {config?.configured && catalog === "ready" && (
         <>
           <p style={{ margin: "0 0 0.75rem", fontSize: "0.9rem", color: "var(--text-muted)" }}>
             Browse <strong>{config.baseUrl}</strong> and import entries into D&amp;D 5e custom content. Traits and class
@@ -169,15 +209,18 @@ export function GrimoireImportPanel({ isAdmin, onImported }: { isAdmin: boolean;
             updates your existing row.
           </p>
           <div style={{ display: "grid", gap: "0.5rem", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))" }}>
+            {schemas.length > 0 && (
             <label style={{ fontSize: "0.8rem", color: "var(--text-dim)" }}>
               Schema
-              <input list="grimoire-schemas" value={schemaId} onChange={(e) => setSchemaId(e.target.value)} style={{ width: "100%" }} />
-              <datalist id="grimoire-schemas">
+              <select value={schemaId} onChange={(e) => setSchemaId(e.target.value)} style={{ width: "100%" }}>
                 {schemas.map((id) => (
-                  <option key={id} value={id} />
+                  <option key={id} value={id}>
+                    {id}
+                  </option>
                 ))}
-              </datalist>
+              </select>
             </label>
+            )}
             <label style={{ fontSize: "0.8rem", color: "var(--text-dim)" }}>
               Content type
               <select value={contentType} onChange={(e) => setContentType(e.target.value)} style={{ width: "100%" }}>
@@ -215,7 +258,7 @@ export function GrimoireImportPanel({ isAdmin, onImported }: { isAdmin: boolean;
                 if (e.key === "Enter") runBrowse(1);
               }}
             />
-            <button type="button" className="btn btn--primary" disabled={busy !== null} onClick={() => runBrowse(1)}>
+            <button type="button" className="btn btn--primary" disabled={busy !== null || (!schemaId && !rulesetId)} onClick={() => runBrowse(1)}>
               {busy === "browse" ? "Loading…" : "Browse"}
             </button>
           </div>

@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import type { ErrorRequestHandler } from "express";
-import { db } from "./db/client.js";
+import { closeDb, db } from "./db/client.js";
 import { sql } from "drizzle-orm";
 import { createSessionMiddleware } from "./middleware/session.js";
 import { requireSameSiteOrigin } from "./middleware/csrf.js";
@@ -107,3 +107,18 @@ createSocketServer(server, sessionMiddleware);
 server.listen(port, () => {
   console.log(`Backend listening on http://localhost:${port}`);
 });
+
+function shutdown(signal: string) {
+  console.log(`Shutting down (${signal})`);
+  server.close(() => {
+    closeDb();
+    process.exit(0);
+  });
+  setTimeout(() => {
+    closeDb();
+    process.exit(0);
+  }, 5_000).unref();
+}
+
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));

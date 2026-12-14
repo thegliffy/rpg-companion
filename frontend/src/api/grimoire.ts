@@ -65,6 +65,7 @@ export interface GrimoireTestResult {
     catalog: "ok" | "forbidden" | "error";
     compendium: "ok" | "forbidden" | "skipped" | "error";
   };
+  bookCount: number | null;
 }
 
 export interface GrimoirePreviewRow {

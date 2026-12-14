@@ -179,6 +179,7 @@ export function BooksPanel({
                   <a href={source.url} target="_blank" rel="noreferrer">
                     {source.title}, p. {source.page}
                   </a>
+                  {source.hint ? <span style={{ color: "var(--text-muted)" }}> — {source.hint}</span> : null}
                 </li>
               ))}
             </ul>

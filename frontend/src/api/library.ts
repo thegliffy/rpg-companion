@@ -20,6 +20,7 @@ export interface BookHit {
   snippet: { text: string; highlight: boolean }[];
   url: string;
   gameSystem: string;
+  rank?: { score: number; reasons: string[] };
 }
 
 export interface LibraryBook {
@@ -34,12 +35,13 @@ export interface AskSource {
   title: string;
   page: number;
   url: string;
+  hint?: string;
 }
 
 export interface ExtractResult {
   draft: ContentDraft;
   bookSource: BookSource;
-  pages: { title: string; page: number; bookId: string; url: string; text: string }[];
+  pages: { title: string; page: number; bookId: string; url: string; text: string; hint?: string }[];
 }
 
 export async function libraryStatus(): Promise<LibraryStatus> {
