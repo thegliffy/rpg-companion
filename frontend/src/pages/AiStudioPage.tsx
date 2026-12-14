@@ -9,10 +9,12 @@ export function AiStudioPage({
   tab,
   onTab,
   onOpenCharacter,
+  onOpenGallery,
 }: {
   tab: Tab;
   onTab: (tab: Tab) => void;
   onOpenCharacter: (id: number) => void;
+  onOpenGallery: () => void;
 }) {
   const [status, setStatus] = useState<studioApi.StudioStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -48,10 +50,11 @@ export function AiStudioPage({
             {label}
           </button>
         ))}
+        <button type="button" className="btn" onClick={onOpenGallery}>Library</button>
       </div>
       {tab === "characters" && <CharacterTab llm={status?.llm ?? false} comfy={status?.comfy ?? false} onOpen={onOpenCharacter} />}
-      {tab === "npcs" && <NpcTab enabled={status?.npcs ?? false} llm={status?.llm ?? false} campaigns={status?.campaigns ?? []} />}
-      {tab === "images" && <ImageTab comfy={status?.comfy ?? false} />}
+      {tab === "npcs" && <NpcTab enabled={status?.npcs ?? false} llm={status?.llm ?? false} comfy={status?.comfy ?? false} campaigns={status?.campaigns ?? []} />}
+      {tab === "images" && <ImageTab comfy={status?.comfy ?? false} onOpenGallery={onOpenGallery} />}
       {tab === "history" && <HistoryTab />}
     </section>
   );
@@ -307,7 +310,7 @@ function ImageStrip({ subject, onPick, picked }: { subject: string; onPick: (id:
     setIds([]);
     try {
       await studioApi.streamImages(
-        { subject, styleId: "portrait", count: 2 },
+        { subject, styleId: "portrait", count: 2, feature: "character" },
         {
           onProgress: (event) => setProgress(`${event.value}/${event.max || "?"}`),
           onImage: (event) => setIds((prev) => [...prev, event.id]),
@@ -336,7 +339,17 @@ function ImageStrip({ subject, onPick, picked }: { subject: string; onPick: (id:
   );
 }
 
-function NpcTab({ enabled, llm, campaigns }: { enabled: boolean; llm: boolean; campaigns: { id: number; name: string; contentPolicy: string }[] }) {
+function NpcTab({
+  enabled,
+  llm,
+  comfy,
+  campaigns,
+}: {
+  enabled: boolean;
+  llm: boolean;
+  comfy: boolean;
+  campaigns: { id: number; name: string; contentPolicy: string }[];
+}) {
   const [prompt, setPrompt] = useState("5 tavern patrons");
   const [count, setCount] = useState(5);
   const [statMode, setStatMode] = useState<"none" | "srd" | "custom">("srd");
@@ -349,11 +362,14 @@ function NpcTab({ enabled, llm, campaigns }: { enabled: boolean; llm: boolean; c
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
+  const [portraitIds, setPortraitIds] = useState<Record<number, number>>({});
+  const [painting, setPainting] = useState<number | null>(null);
 
   async function generate() {
     setBusy(true);
     setError(null);
     setSaved(null);
+    setPortraitIds({});
     try {
       const result = await studioApi.proposeNpcs({ prompt, count, statMode, cr, monster, contentPolicy });
       setDrafts(result.drafts);
@@ -370,7 +386,11 @@ function NpcTab({ enabled, llm, campaigns }: { enabled: boolean; llm: boolean; c
     setBusy(true);
     setError(null);
     try {
-      const result = await studioApi.saveNpcs(campaignId, drafts);
+      const result = await studioApi.saveNpcs(
+        campaignId,
+        drafts,
+        drafts.map((_, index) => portraitIds[index] ?? null),
+      );
       setSaved(`Saved ${result.npcs.length} to the campaign. Open the campaign to send a stat block to initiative.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Save failed");
@@ -421,9 +441,36 @@ function NpcTab({ enabled, llm, campaigns }: { enabled: boolean; llm: boolean; c
       {error && <p className="studio__error">{error}</p>}
       {issues.map((issue) => <p key={issue} className="studio__hint">{issue}</p>)}
       <div className="studio__cards">
-        {drafts.map((draft) => (
+        {drafts.map((draft, index) => (
           <article key={draft.name + draft.role} className="studio__card">
             <h3>{draft.name}</h3>
+            {comfy && (
+              <p>
+                <button
+                  type="button"
+                  disabled={painting === index}
+                  onClick={() => {
+                    setPainting(index);
+                    void studioApi
+                      .streamImages(
+                        {
+                          subject: draft.appearance || draft.name,
+                          styleId: "portrait",
+                          count: 1,
+                          feature: "npc",
+                          campaignId: campaignId === "" ? undefined : campaignId,
+                        },
+                        { onProgress: () => undefined, onImage: (event) => setPortraitIds((prev) => ({ ...prev, [index]: event.id })) },
+                      )
+                      .catch((err) => setError(err instanceof Error ? err.message : "Portrait failed"))
+                      .finally(() => setPainting(null));
+                  }}
+                >
+                  {painting === index ? "Painting…" : "Generate portrait"}
+                </button>
+                {portraitIds[index] != null && <img src={studioApi.studioImageUrl(portraitIds[index])} alt="" width={96} height={96} />}
+              </p>
+            )}
             <p>{draft.role}</p>
             <p>{draft.appearance}</p>
             <p>{draft.personality}</p>
@@ -477,10 +524,12 @@ function NpcTab({ enabled, llm, campaigns }: { enabled: boolean; llm: boolean; c
   );
 }
 
-function ImageTab({ comfy }: { comfy: boolean }) {
-  const [subject, setSubject] = useState("weathered half-orc blacksmith, soot and gold rings");
-  const [styleId, setStyleId] = useState("painted");
-  const [seed, setSeed] = useState("");
+function ImageTab({ comfy, onOpenGallery }: { comfy: boolean; onOpenGallery: () => void }) {
+  const [draft] = useState(readStudioDraft);
+  const [subject, setSubject] = useState(draft?.subject || "weathered half-orc blacksmith, soot and gold rings");
+  const [negative, setNegative] = useState(draft?.negative ?? "");
+  const [styleId, setStyleId] = useState(draft?.styleId || "painted");
+  const [seed, setSeed] = useState(draft?.seed ?? "");
   const [ids, setIds] = useState<number[]>([]);
   const [progress, setProgress] = useState("");
   const [busy, setBusy] = useState(false);
@@ -492,7 +541,7 @@ function ImageTab({ comfy }: { comfy: boolean }) {
     setIds([]);
     try {
       await studioApi.streamImages(
-        { subject, styleId, count: 2, seed: seed === "" ? undefined : Number(seed) },
+        { subject, negative: negative.trim() || undefined, styleId, count: 2, seed: seed === "" ? undefined : Number(seed), feature: "image" },
         {
           onProgress: (event) => setProgress(event.max ? `${event.value} / ${event.max}` : "queued"),
           onImage: (event) => setIds((prev) => [...prev, event.id]),
@@ -505,11 +554,22 @@ function ImageTab({ comfy }: { comfy: boolean }) {
     }
   }
 
-  if (!comfy) return <p className="studio__hint">Set a ComfyUI URL in Admin to generate images. Character and NPC text still work without it.</p>;
+  if (!comfy) {
+    return (
+      <div className="studio__panel">
+        <p className="studio__hint">Set a ComfyUI URL in Admin to generate images. Character and NPC text still work without it.</p>
+        <button type="button" className="btn" onClick={onOpenGallery}>Open image library</button>
+      </div>
+    );
+  }
   return (
     <div className="studio__panel">
+      {draft && <p className="studio__hint">Prompt and settings copied from the library. Generate to paint a variation.</p>}
+      <p><button type="button" className="btn" onClick={onOpenGallery}>Open image library</button></p>
       <label>Prompt</label>
       <textarea rows={3} value={subject} onChange={(e) => setSubject(e.target.value)} />
+      <label>Negative prompt</label>
+      <textarea rows={2} value={negative} onChange={(e) => setNegative(e.target.value)} placeholder="Leave blank for the usual negative prompt" />
       <div className="studio__row">
         <label>Style
           <select value={styleId} onChange={(e) => setStyleId(e.target.value)}>
@@ -530,6 +590,19 @@ function ImageTab({ comfy }: { comfy: boolean }) {
       </div>
     </div>
   );
+}
+
+function readStudioDraft(): studioApi.StudioImageDraft | null {
+  try {
+    const raw = sessionStorage.getItem(studioApi.STUDIO_IMAGE_DRAFT_KEY);
+    if (!raw) return null;
+    sessionStorage.removeItem(studioApi.STUDIO_IMAGE_DRAFT_KEY);
+    const parsed = JSON.parse(raw) as studioApi.StudioImageDraft;
+    if (!parsed || typeof parsed.subject !== "string") return null;
+    return parsed;
+  } catch {
+    return null;
+  }
 }
 
 function HistoryTab() {

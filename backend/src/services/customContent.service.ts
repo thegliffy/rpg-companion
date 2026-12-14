@@ -15,6 +15,7 @@ import {
 } from "shared";
 import { describeSchemaIssues } from "../lib/schemaErrors.js";
 import { removeGeneratedImage } from "../lib/portraits.js";
+import { detachStudioUses } from "./studio/library.js";
 
 function parseBookSource(raw: string | null): BookSource | null {
   if (!raw) return null;
@@ -144,6 +145,7 @@ export async function createCustomContent(
 }
 
 export async function updateCustomContent(id: number, updates: { name?: string; data?: unknown; imageFilename?: string | null; bookSource?: BookSource | null }) {
+  if (updates.imageFilename !== undefined && getCustomContentRow(id)?.type === "monster") detachStudioUses("monster", id);
   const values: { name?: string; data?: string; imageFilename?: string | null; bookSource?: string | null } = {};
   if (updates.name !== undefined) values.name = updates.name;
   if (updates.data !== undefined) values.data = JSON.stringify(updates.data);
@@ -179,6 +181,7 @@ export async function unapproveCustomContent(id: number) {
 
 export async function deleteCustomContent(id: number) {
   const row = getCustomContentRow(id);
+  if (row?.type === "monster") detachStudioUses("monster", id);
   if (row?.imageFilename) removeGeneratedImage(row.imageFilename);
   await db.delete(customContent).where(eq(customContent.id, id));
 }

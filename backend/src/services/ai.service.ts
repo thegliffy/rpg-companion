@@ -13,6 +13,7 @@ import { completeChat, LlmError } from "./llm/client.js";
 import { ComfyUnavailable, generateComfyImage } from "./comfy/client.js";
 import { portraitConnection } from "./comfy/runtime.js";
 import { savePortrait } from "../lib/portraits.js";
+import { attachStudioUse, indexImageBuffer } from "./studio/library.js";
 
 // Backends are resolved per-call through the settings service (admin Settings page), with env
 // vars as the never-saved fallback.
@@ -186,11 +187,35 @@ export async function generateImage(prompt: string, seed?: number): Promise<Buff
 export async function generatePortrait(
   characterId: number,
   facts: CharacterFacts,
-  opts: { instructions?: string; seed?: number; setPortrait: (id: number, filename: string) => void | Promise<void> },
+  opts: {
+    instructions?: string;
+    seed?: number;
+    userId?: number;
+    campaignId?: number | null;
+    setPortrait: (id: number, filename: string) => void | Promise<void>;
+  },
 ): Promise<string> {
-  const buffer = await generateImage(buildPortraitPrompt(facts, opts.instructions), opts.seed);
+  const seed = opts.seed ?? Math.floor(Math.random() * 2 ** 52);
+  const prompt = buildPortraitPrompt(facts, opts.instructions);
+  const buffer = await generateImage(prompt, seed);
   const filename = savePortrait(characterId, buffer); // magic-byte validated, replaces any existing file
   await opts.setPortrait(characterId, filename);
+  if (opts.userId) {
+    const secrets = getAiSecrets();
+    const image = indexImageBuffer({
+      userId: opts.userId,
+      buffer,
+      prompt,
+      negativePrompt: DEFAULT_NEGATIVE_PROMPT,
+      seed,
+      style: "portrait",
+      checkpoint: secrets.portraitCheckpoint.trim() || secrets.comfyCheckpoint,
+      workflow: "default",
+      feature: "character",
+      campaignId: opts.campaignId ?? null,
+    });
+    attachStudioUse(image.id, "character", characterId);
+  }
   return filename;
 }
 

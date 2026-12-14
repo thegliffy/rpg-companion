@@ -9,7 +9,8 @@ export type View =
   | { name: "arena" }
   /** Home's Settings tab, reachable directly from the header. */
   | { name: "settings" }
-  | { name: "studio"; tab?: "characters" | "npcs" | "images" | "history" };
+  | { name: "studio"; tab?: "characters" | "npcs" | "images" | "history" }
+  | { name: "gallery"; imageId?: number };
 
 /** Hash routes so reload and the browser Back button return to the same screen.
  * Public share links stay on `/c/:token` and never come through here. */
@@ -35,6 +36,8 @@ export function toHash(view: View): string {
       return view.campaignId != null ? `#/new/${view.campaignId}` : "#/new";
     case "studio":
       return view.tab && view.tab !== "characters" ? `#/studio/${view.tab}` : "#/studio";
+    case "gallery":
+      return view.imageId != null ? `#/gallery/${view.imageId}` : "#/gallery";
   }
 }
 
@@ -69,6 +72,8 @@ export function parseHash(hash: string): View {
       const tab = id === "npcs" || id === "images" || id === "history" || id === "characters" ? id : "characters";
       return { name: "studio", tab };
     }
+    case "gallery":
+      return num != null ? { name: "gallery", imageId: num } : { name: "gallery" };
     default:
       return { name: "home" };
   }

@@ -13,27 +13,36 @@ import { db } from "../db/client.js";
 import { studioGenerations, studioImages } from "../db/schema.js";
 import { LlmError } from "../services/llm/client.js";
 import { ComfyCancelled, ComfyUnavailable, generateComfyImage } from "../services/comfy/client.js";
-import { comfyConnection } from "../services/comfy/runtime.js";
 import { campaignContentPolicy, getAiSecrets, setCampaignContentPolicy } from "../services/settings.service.js";
 import { listCampaignsForUser, listAllCampaigns, getMembership } from "../services/campaigns.service.js";
 import { isGlobalAdmin, findUserById } from "../services/users.service.js";
-import { createCharacter, getCharacter, setCharacterPortrait } from "../services/characters.service.js";
-import { createNpc, getNpcRow, updateNpc } from "../services/npcs.service.js";
-import { savePortrait, portraitFilePath } from "../lib/portraits.js";
-import fs from "node:fs";
+import { createCharacter, getCharacter } from "../services/characters.service.js";
+import { createNpc } from "../services/npcs.service.js";
 import {
   catalogFor,
   imageRequestFromDescription,
   listHistory,
   listImages,
-  llmEndpoint,
   proposeCharacter,
   proposeNpcs,
   rerollSection,
   reviewCharacter,
   subjectFromProposal,
 } from "../services/studio/generate.js";
-import { saveStudioImage, studioImagePath } from "../services/studio/images.js";
+import { activeWorkflow, comfyConnection } from "../services/comfy/runtime.js";
+import {
+  assignLibraryImage,
+  deleteLibraryImages,
+  deleteUnusedLibraryImages,
+  getLibraryImage,
+  indexImageBuffer,
+  libraryTargets,
+  listLibrary,
+  openStudioImageFile,
+  ownedStudioImage,
+  updateLibraryMeta,
+  type LibraryKind,
+} from "../services/studio/library.js";
 
 export const studioRouter = Router();
 studioRouter.use(requireAuth);
@@ -166,11 +175,7 @@ studioRouter.post("/characters/commit", async (req, res) => {
   });
   const imageId = Number(req.body?.portraitImageId);
   if (Number.isInteger(imageId)) {
-    const image = ownedImage(req.authUserId!, imageId);
-    if (image) {
-      const filename = savePortrait(character.id, fs.readFileSync(studioImagePath(image.filename)));
-      await setCharacterPortrait(character.id, filename);
-    }
+    assignLibraryImage(req.authUserId!, imageId, "character", character.id);
   }
   res.status(201).json({ character: await getCharacter(character.id), audit, homebrew: savedHomebrew });
 });
@@ -246,11 +251,17 @@ studioRouter.post("/npcs/save", async (req, res) => {
     return;
   }
   const drafts = Array.isArray(req.body?.drafts) ? req.body.drafts.slice(0, 8) : [];
+  const portraitImageIds = Array.isArray(req.body?.portraitImageIds) ? req.body.portraitImageIds : [];
   const saved = [];
-  for (const draft of drafts) {
-    const parsed = npcDraftSchema.safeParse(draft);
+  for (let index = 0; index < drafts.length; index += 1) {
+    const parsed = npcDraftSchema.safeParse(drafts[index]);
     if (!parsed.success) continue;
-    saved.push(await createNpc(campaignId, parsed.data));
+    const npc = await createNpc(campaignId, parsed.data);
+    const imageId = Number(portraitImageIds[index]);
+    if (Number.isInteger(imageId) && imageId > 0) {
+      assignLibraryImage(req.authUserId!, imageId, "npc", npc.id);
+    }
+    saved.push(npc);
   }
   res.status(201).json({ npcs: saved });
 });
@@ -288,6 +299,12 @@ studioRouter.post("/images/stream", slow, async (req, res) => {
     width: Number(req.body?.width),
     height: Number(req.body?.height),
   });
+  const requestedCampaign = Number(req.body?.campaignId);
+  const campaignId =
+    Number.isInteger(requestedCampaign) && (getMembership(requestedCampaign, req.authUserId!) || isGlobalAdmin(req.authUserId!))
+      ? requestedCampaign
+      : null;
+  const workflow = activeWorkflow();
   try {
     const ids: number[] = [];
     for (let index = 0; index < count; index += 1) {
@@ -306,16 +323,23 @@ studioRouter.post("/images/stream", slow, async (req, res) => {
           checkpoint: connection.checkpoint,
         },
       });
-      const filename = saveStudioImage(buffer);
-      const row = db
-        .insert(studioImages)
-        .values({ userId: req.authUserId!, filename, prompt: built.positive, seed, style: built.styleId })
-        .returning()
-        .get();
+      const row = indexImageBuffer({
+        userId: req.authUserId!,
+        buffer,
+        prompt: built.positive,
+        negativePrompt: built.negative,
+        seed,
+        style: built.styleId,
+        checkpoint: connection.checkpoint,
+        workflow: workflow.source,
+        feature: imageFeature(req.body?.feature),
+        campaignId,
+      });
       ids.push(row.id);
       send("image", { id: row.id, seed, style: built.styleId });
     }
-    db.insert(studioGenerations)
+    const generation = db
+      .insert(studioGenerations)
       .values({
         userId: req.authUserId!,
         kind: "image",
@@ -323,7 +347,11 @@ studioRouter.post("/images/stream", slow, async (req, res) => {
         resultJson: JSON.stringify({ ids }),
         status: "complete",
       })
-      .run();
+      .returning()
+      .get();
+    for (const id of ids) {
+      db.update(studioImages).set({ generationId: generation.id }).where(eq(studioImages.id, id)).run();
+    }
     send("done", { ids, positive: built.positive, negative: built.negative });
   } catch (err) {
     const cancelled = ctrl.signal.aborted || err instanceof ComfyCancelled;
@@ -334,48 +362,120 @@ studioRouter.post("/images/stream", slow, async (req, res) => {
   }
 });
 
+studioRouter.get("/library", (req, res) => {
+  const kindRaw = typeof req.query.kind === "string" ? req.query.kind : "all";
+  const kind: LibraryKind = kindRaw === "character" || kindRaw === "npc" || kindRaw === "monster" || kindRaw === "unused" ? kindRaw : "all";
+  const campaignId = Number(req.query.campaignId);
+  res.json(
+    listLibrary(req.authUserId!, {
+      kind,
+      sort: req.query.sort === "oldest" ? "oldest" : "newest",
+      q: typeof req.query.q === "string" ? req.query.q : "",
+      favorite: req.query.favorite === "1" || req.query.favorite === "true",
+      campaignId: Number.isInteger(campaignId) ? campaignId : null,
+    }),
+  );
+});
+
+studioRouter.get("/library/targets", (req, res) => {
+  res.json(libraryTargets(req.authUserId!));
+});
+
+studioRouter.post("/library/delete", (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(Number).filter((id: number) => Number.isInteger(id)).slice(0, 200) : [];
+  if (ids.length === 0) {
+    res.status(400).json({ error: "Choose at least one image." });
+    return;
+  }
+  res.json(deleteLibraryImages(req.authUserId!, ids));
+});
+
+studioRouter.post("/library/delete-unused", (req, res) => {
+  res.json(deleteUnusedLibraryImages(req.authUserId!));
+});
+
+studioRouter.get("/library/:id", (req, res) => {
+  const image = getLibraryImage(req.authUserId!, Number(req.params.id));
+  if (!image) {
+    res.status(404).json({ error: "Image not found." });
+    return;
+  }
+  res.json({ image });
+});
+
+studioRouter.patch("/library/:id", (req, res) => {
+  if (req.body?.tags !== undefined && !Array.isArray(req.body.tags)) {
+    res.status(400).json({ error: "Tags must be a list of words." });
+    return;
+  }
+  const image = updateLibraryMeta(req.authUserId!, Number(req.params.id), {
+    favorite: typeof req.body?.favorite === "boolean" ? req.body.favorite : undefined,
+    tags: Array.isArray(req.body?.tags) ? req.body.tags.map(String) : undefined,
+  });
+  if (!image) {
+    res.status(404).json({ error: "Image not found." });
+    return;
+  }
+  res.json({ image });
+});
+
+studioRouter.post("/library/:id/assign", (req, res) => {
+  const entityType = req.body?.entityType;
+  if (entityType !== "character" && entityType !== "npc" && entityType !== "monster") {
+    res.status(400).json({ error: "Choose a character, NPC, or custom monster." });
+    return;
+  }
+  const result = assignLibraryImage(req.authUserId!, Number(req.params.id), entityType, Number(req.body?.entityId));
+  if (!result.ok) {
+    res.status(result.status).json({ error: result.error });
+    return;
+  }
+  res.json({ image: getLibraryImage(req.authUserId!, Number(req.params.id)) });
+});
+
+studioRouter.delete("/library/:id", (req, res) => {
+  const result = deleteLibraryImages(req.authUserId!, [Number(req.params.id)]);
+  if (result.deleted.length === 0) {
+    res.status(404).json({ error: "Image not found." });
+    return;
+  }
+  res.json(result);
+});
+
 studioRouter.get("/images/:id", (req, res) => {
-  const image = ownedImage(req.authUserId!, Number(req.params.id));
+  const image = ownedStudioImage(req.authUserId!, Number(req.params.id));
   if (!image) {
     res.status(404).end();
     return;
   }
-  const file = studioImagePath(image.filename);
-  if (!fs.existsSync(file)) {
+  const file = openStudioImageFile(image.filename);
+  if (!file) {
     res.status(404).end();
     return;
   }
+  if (req.query.download === "1") {
+    res.setHeader("Content-Disposition", `attachment; filename="${image.filename}"`);
+  }
+  res.setHeader("Cache-Control", "private, max-age=3600");
   res.sendFile(file);
 });
 
 studioRouter.post("/images/:id/character/:characterId", async (req, res) => {
-  const image = ownedImage(req.authUserId!, Number(req.params.id));
-  const character = await getCharacter(Number(req.params.characterId));
-  if (!image || !character || character.ownerUserId !== req.authUserId) {
-    res.status(404).json({ error: "Image or character not found." });
+  const result = assignLibraryImage(req.authUserId!, Number(req.params.id), "character", Number(req.params.characterId));
+  if (!result.ok) {
+    res.status(result.status).json({ error: result.error });
     return;
   }
-  const filename = savePortrait(character.id, fs.readFileSync(studioImagePath(image.filename)));
-  await setCharacterPortrait(character.id, filename);
-  res.json({ character: await getCharacter(character.id), portrait: portraitFilePath(filename) ? true : false });
+  res.json({ character: await getCharacter(Number(req.params.characterId)) });
 });
 
 studioRouter.post("/images/:id/npc/:npcId", async (req, res) => {
-  const image = ownedImage(req.authUserId!, Number(req.params.id));
-  const npc = getNpcRow(Number(req.params.npcId));
-  if (!image || !npc) {
-    res.status(404).json({ error: "Image or NPC not found." });
+  const result = assignLibraryImage(req.authUserId!, Number(req.params.id), "npc", Number(req.params.npcId));
+  if (!result.ok) {
+    res.status(result.status).json({ error: result.error });
     return;
   }
-  const membership = getMembership(npc.campaignId, req.authUserId!);
-  if (membership?.role !== "dm" && !isGlobalAdmin(req.authUserId!)) {
-    res.status(403).json({ error: "Only the DM can set this portrait." });
-    return;
-  }
-  const { saveGeneratedImage } = await import("../lib/portraits.js");
-  const filename = saveGeneratedImage(`npc-${npc.id}`, fs.readFileSync(studioImagePath(image.filename)));
-  const updated = await updateNpc(npc.id, { imageFilename: filename });
-  res.json({ npc: updated });
+  res.json({ ok: true });
 });
 
 studioRouter.post("/prompt", (req, res) => {
@@ -389,10 +489,9 @@ studioRouter.post("/prompt", (req, res) => {
   res.json(built);
 });
 
-function ownedImage(userId: number, id: number) {
-  if (!Number.isInteger(id)) return undefined;
-  const row = db.select().from(studioImages).where(eq(studioImages.id, id)).get();
-  return row?.userId === userId ? row : undefined;
+function imageFeature(value: unknown): "character" | "npc" | "image" | "monster" {
+  if (value === "character" || value === "npc" || value === "monster") return value;
+  return "image";
 }
 
 function sendLlmError(res: import("express").Response, err: unknown) {

@@ -11,6 +11,7 @@ import { BestiaryPage } from "./pages/BestiaryPage";
 import { ArenaPage } from "./pages/ArenaPage";
 import { SharedCharacterPage } from "./pages/SharedCharacterPage";
 import { AiStudioPage } from "./pages/AiStudioPage";
+import { GalleryPage } from "./pages/GalleryPage";
 import { BrandLockup } from "./components/BrandMark";
 import { historyMark, parseHash, toHash, type View } from "./nav";
 
@@ -103,6 +104,9 @@ function App() {
           </button>
           <button className={`btn${shown.name === "studio" ? " btn--active" : ""}`} onClick={() => openView({ name: "studio" })}>
             AI Studio
+          </button>
+          <button className={`btn${shown.name === "gallery" ? " btn--active" : ""}`} onClick={() => openView({ name: "gallery" })}>
+            Gallery
           </button>
           {(user.role === "dm" || user.role === "admin") && (
             <button
@@ -216,7 +220,23 @@ function App() {
           <AiStudioPage
             tab={shown.tab ?? "characters"}
             onTab={(tab) => openView({ name: "studio", tab })}
+            onOpenGallery={() => openView({ name: "gallery" })}
             onOpenCharacter={(characterId) => openView({ name: "character", characterId, back: { name: "studio", tab: shown.tab } })}
+          />
+        )}
+        {shown.name === "gallery" && (
+          <GalleryPage
+            imageId={shown.imageId}
+            onOpenImage={(id) => openView({ name: "gallery", imageId: id })}
+            onCloseImage={() => openView({ name: "gallery" })}
+            onOpenCharacter={(characterId) =>
+              openView({ name: "character", characterId, back: shown.imageId != null ? { name: "gallery", imageId: shown.imageId } : { name: "gallery" } })
+            }
+            onOpenCampaign={(campaignId) => openView({ name: "campaign", campaignId })}
+            onOpenContent={(editContentId) =>
+              openView({ name: "custom-content", editContentId, back: shown.imageId != null ? { name: "gallery", imageId: shown.imageId } : { name: "gallery" } })
+            }
+            onUseInStudio={() => openView({ name: "studio", tab: "images" })}
           />
         )}
       </main>

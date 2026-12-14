@@ -312,6 +312,8 @@ charactersRouter.post("/:id/ai/portrait", requireCharacterOwnerOrDM, aiLimit, as
     await generatePortrait(req.characterRow!.id, facts, {
       instructions: instructions || undefined,
       seed,
+      userId: req.authUserId,
+      campaignId: req.characterRow!.campaignId,
       setPortrait: setCharacterPortrait,
     });
     const character = getCharacter(req.characterRow!.id)!;
