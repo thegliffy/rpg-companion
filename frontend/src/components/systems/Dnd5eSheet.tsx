@@ -158,6 +158,7 @@ import { WizardSpellbookPicker } from "./WizardSpellbookPicker";
 import { PrepareSpellsModal } from "./PrepareSpellsModal";
 import { FeatPickerModal } from "./FeatPickerModal";
 import { RollModeSelect } from "./RollModeSelect";
+import { InspirationToggle, UseInspirationCheckbox } from "./InspirationControls";
 import { ConditionEffectNotes, RollTags } from "./RollTags";
 import { WildShapePanel } from "./WildShapePanel";
 import { FamiliarPanel } from "./FamiliarPanel";
@@ -306,6 +307,8 @@ export function Dnd5eSheet({
   // (#176). One selector rather than one per skill row, and it resets to normal after each roll
   // so a roll never silently inherits the previous one's mode.
   const [rollMode, setRollMode] = useState<RollMode>("normal");
+  // Sheet-level checks and saves. Weapon and spell attacks keep their own checkbox.
+  const [spendInspiration, setSpendInspiration] = useState(false);
 
   const {
     classes: customClasses,
@@ -622,6 +625,16 @@ export function Dnd5eSheet({
     }));
   }
 
+  function setInspirationGranted(next: boolean) {
+    if (!next) setSpendInspiration(false);
+    set("inspiration", next);
+  }
+
+  function spendInspirationToken() {
+    setSpendInspiration(false);
+    setSheet((prev) => (prev.inspiration ? { ...prev, inspiration: false } : prev));
+  }
+
   function toggleCondition(condition: Dnd5eCondition) {
     setSheet((prev) => ({
       ...prev,
@@ -637,7 +650,10 @@ export function Dnd5eSheet({
   // never do, since Bless (and buffs like it) affect only attack rolls and saving throws.
   async function rollCheck(key: string, bonus: number, label: string, context: D20Context, extraDice: string[] = []) {
     if (readOnly) return;
-    const resolved = resolveD20Modifier(conditionSourceFromSheet(sheet), context, rollMode);
+    const usingInspiration = sheet.inspiration && spendInspiration;
+    const resolved = resolveD20Modifier(conditionSourceFromSheet(sheet), context, rollMode, {
+      inspiration: usingInspiration,
+    });
     if (resolved.autoFail.length > 0) {
       setRollResults((prev) => ({ ...prev, [key]: resolved.tags.join(" · ") }));
       setRollMode("normal");
@@ -652,6 +668,7 @@ export function Dnd5eSheet({
       const note = resolved.tags.length > 0 ? ` (${resolved.tags.join(", ")})` : "";
       setRollResults((prev) => ({ ...prev, [key]: `${roll.breakdown}${note}` }));
       setRollMode("normal");
+      if (usingInspiration) spendInspirationToken();
     } catch (err) {
       setRollResults((prev) => ({ ...prev, [key]: err instanceof Error ? err.message : "Roll failed" }));
     }
@@ -661,13 +678,22 @@ export function Dnd5eSheet({
     setDeathSaveBusy(true);
     setError(null);
     try {
-      const resolved = resolveD20Modifier(conditionSourceFromSheet(sheet), { kind: "death" }, rollMode);
+      const usingInspiration = sheet.inspiration && spendInspiration;
+      const resolved = resolveD20Modifier(conditionSourceFromSheet(sheet), { kind: "death" }, rollMode, {
+        inspiration: usingInspiration,
+      });
+      if (resolved.autoFail.length > 0) {
+        setRollMode("normal");
+        setDeathSaveMessage(resolved.tags.join(" · "));
+        return;
+      }
       const roll = await diceRoll(
         character.campaignId,
         d20Formula(resolved.mode, 0),
         withRollReason("Death save", resolved.tags),
       );
       setRollMode("normal");
+      if (usingInspiration) spendInspirationToken();
       const why = resolved.tags.length > 0 ? ` (${resolved.tags.join(", ")})` : "";
       // naturalD20() rather than roll.total directly (#141) -- coincidentally the same value for
       // this bare "1d20" formula, but one definition of "natural" now covers every roll, not just
@@ -1143,7 +1169,10 @@ export function Dnd5eSheet({
     const damage = damageOverride ?? (Number(concentrationDamage) || 0);
     const dc = concentrationSaveDC(damage);
     const bonus = abilityModifier(effectiveAbilityScore(sheet, "con")) + (sheet.saveProficiencies.includes("con") ? pb : 0);
-    const resolved = resolveD20Modifier(conditionSourceFromSheet(sheet), { kind: "save", ability: "con" }, rollMode);
+    const usingInspiration = sheet.inspiration && spendInspiration;
+    const resolved = resolveD20Modifier(conditionSourceFromSheet(sheet), { kind: "save", ability: "con" }, rollMode, {
+      inspiration: usingInspiration,
+    });
     setConcentrationBusy(true);
     if (resolved.autoFail.length > 0) {
       setRollMode("normal");
@@ -1158,6 +1187,7 @@ export function Dnd5eSheet({
         withRollReason(`Concentration save (DC ${dc})`, resolved.tags),
       );
       setRollMode("normal");
+      if (usingInspiration) spendInspirationToken();
       const why = resolved.tags.length > 0 ? ` (${resolved.tags.join(", ")})` : "";
       if (roll.total >= dc) {
         setConcentrationDamage("");
@@ -1490,7 +1520,19 @@ export function Dnd5eSheet({
   const speedAdjust = movementAdjustment(conditionRoll);
   const storedHpMax = hpMax !== "" ? Number(hpMax) : computeHpMax(sheet);
   const hpAdjust = adjustHpMax(Number.isFinite(storedHpMax) ? storedHpMax : 0, sheet.exhaustionLevel);
-  const tagsFor = (context: D20Context) => resolveD20Modifier(conditionRoll, context, rollMode).tags;
+  const usingSheetInspiration = sheet.inspiration && spendInspiration;
+  const tagsFor = (context: D20Context) =>
+    resolveD20Modifier(conditionRoll, context, rollMode, { inspiration: usingSheetInspiration }).tags;
+  function sheetRollMode(label: string) {
+    return (
+      <span style={{ display: "inline-flex", gap: "0.45rem", alignItems: "center", flexWrap: "wrap" }}>
+        <RollModeSelect value={rollMode} onChange={setRollMode} label={label} />
+        {sheet.inspiration && (
+          <UseInspirationCheckbox checked={spendInspiration} onChange={setSpendInspiration} />
+        )}
+      </span>
+    );
+  }
   // Roll20 keeps the classic martial block on screen even off the Combat tab. The default
   // layout only mounts it while Combat is open, then pulls attacks or spells up under the
   // abilities so the things you roll stay above the editors.
@@ -1679,6 +1721,12 @@ export function Dnd5eSheet({
             </p>
           </div>
           <div className="plate__stats">
+            <InspirationToggle
+              variant="stat"
+              value={sheet.inspiration}
+              disabled={readOnly}
+              onChange={setInspirationGranted}
+            />
             <div className="stat-cell">
               <span className="stat-cell__badge">{effectiveAC(sheet)}</span>
               <span className="stat-cell__label">AC</span>
@@ -2365,6 +2413,8 @@ export function Dnd5eSheet({
                       extraCritDice={totalExtraCritDice}
                       optionalModifiers={featOptionalAttackModifiers(sheet)}
                       conditionSource={conditionRoll}
+                      inspirationAvailable={sheet.inspiration}
+                      onSpendInspiration={spendInspirationToken}
                     />
                   )}
                   <small style={{ color: "var(--text-muted)" }}>{atk.damageDice || ""}</small>
@@ -2394,7 +2444,7 @@ export function Dnd5eSheet({
                 <div className="r20-panel">
                   <h3 className="r20-panel__title">Actions &amp; Effects</h3>
                   <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                    <RollModeSelect value={rollMode} onChange={setRollMode} label="Next d20 roll:" />
+                    {sheetRollMode("Next d20 roll:")}
                     <button type="button" onClick={shortRest} disabled={restBusy || sheet.hitDiceAvailable < 1}>Short rest</button>
                     <button type="button" onClick={longRest}>Long rest</button>
                   </div>
@@ -2655,6 +2705,12 @@ export function Dnd5eSheet({
               )}
             </div>
             <div className="table-vitals__stats">
+              <InspirationToggle
+                variant="vital"
+                value={sheet.inspiration}
+                disabled={readOnly}
+                onChange={setInspirationGranted}
+              />
               <div className="vital" title={acBreakdownText(sheet) ?? undefined}>
                 <span className="vital__value">{effectiveAC(sheet)}</span>
                 <span className="vital__label">Armor</span>
@@ -2688,7 +2744,7 @@ export function Dnd5eSheet({
         )}
         {playSheet && !readOnly && (
           <div className="table-rollmode">
-            <RollModeSelect value={rollMode} onChange={setRollMode} label="Next check or save:" />
+            {sheetRollMode("Next check or save:")}
             <p className="table-hint">Tap a modifier or a skill to roll. That choice applies once, then clears, and cancels any opposing advantage or disadvantage from conditions.</p>
           </div>
         )}
@@ -2901,7 +2957,7 @@ export function Dnd5eSheet({
             <div style={{ marginBottom: "0.4rem" }}>
               {/* Applies to the next check/save/death save rolled from this sheet, then resets.
                   Attack and spell surfaces carry their own selector (#176). */}
-              <RollModeSelect value={rollMode} onChange={setRollMode} label="Next d20 roll:" />
+              {sheetRollMode("Next d20 roll:")}
             </div>
           )}
           <div className="play-fields">
@@ -3496,6 +3552,8 @@ export function Dnd5eSheet({
                 extraCritDice={totalExtraCritDice}
                 optionalModifiers={featOptionalAttackModifiers(sheet)}
                 conditionSource={conditionRoll}
+                inspirationAvailable={sheet.inspiration && !readOnly}
+                onSpendInspiration={spendInspirationToken}
                 onHit={() =>
                   setSheet((prev) => ({
                     ...prev,
@@ -3854,6 +3912,8 @@ export function Dnd5eSheet({
                     type: e.damageType,
                   }))}
                   conditionSource={conditionRoll}
+                  inspirationAvailable={sheet.inspiration && !readOnly}
+                  onSpendInspiration={spendInspirationToken}
                 />
               ) : (
                 srdSpell &&
@@ -3864,6 +3924,8 @@ export function Dnd5eSheet({
                     spellAttackBonus={effectiveAtkBonus}
                     campaignId={character.campaignId}
                     conditionSource={conditionRoll}
+                    inspirationAvailable={sheet.inspiration && !readOnly}
+                    onSpendInspiration={spendInspirationToken}
                     ritualOnly={!preparedOrCantrip}
                     consumesSlot={consumesSlot}
                     hasSlot={hasSlot}

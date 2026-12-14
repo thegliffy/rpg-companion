@@ -202,7 +202,7 @@
 
 .table-vitals__stats {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 0.35rem;
 }
 
@@ -228,6 +228,47 @@ button.vital {
 button.vital:hover:not(:disabled) {
   transform: none;
   border-color: var(--accent);
+}
+
+.dnd-sheet button.stat-cell.inspiration-toggle {
+  font-weight: 400;
+  border-radius: 0;
+  background: transparent;
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+  cursor: pointer;
+}
+
+.dnd-sheet button.stat-cell.inspiration-toggle:hover:not(:disabled),
+.dnd-sheet button.stat-cell.inspiration-toggle:active:not(:disabled),
+.dnd-sheet button.vital.inspiration-toggle:active:not(:disabled) {
+  transform: none;
+}
+
+.dnd-sheet button.stat-cell.inspiration-toggle:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.dnd-sheet button.inspiration-toggle.is-on .stat-cell__value,
+.dnd-sheet button.inspiration-toggle.is-on .vital__value {
+  color: var(--accent);
+}
+
+.dnd-sheet button.vital.inspiration-toggle.is-on {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface-soft, var(--surface-sunken)));
+}
+
+.use-inspiration {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 650;
+  color: var(--text);
+  cursor: pointer;
 }
 
 .vital__value {
@@ -838,7 +879,7 @@ button.skill-line__bonus:hover:not(:disabled) {
 
   .dnd-sheet .plate__stats {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     width: 100%;
     flex: none;
   }
