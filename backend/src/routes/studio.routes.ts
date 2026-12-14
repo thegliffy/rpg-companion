@@ -95,8 +95,13 @@ studioRouter.post("/characters/stream", slow, async (req, res) => {
   res.setHeader("Cache-Control", "no-cache");
   res.flushHeaders?.();
   const ctrl = new AbortController();
-  const onClose = () => ctrl.abort();
-  req.on("close", onClose);
+  // Abort on CLIENT disconnect. Note: on modern Node, the *request* stream closes as
+  // soon as the JSON body is parsed, so listening on `req` would abort generation
+  // immediately; `res` closes only when the connection (or the reply) ends.
+  const onClose = () => {
+    if (!res.writableEnded) ctrl.abort();
+  };
+  res.on("close", onClose);
   const send = (event: string, data: unknown) => {
     if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
@@ -111,7 +116,7 @@ studioRouter.post("/characters/stream", slow, async (req, res) => {
     const cancelled = ctrl.signal.aborted || (err instanceof LlmError && err.status === 499);
     send(cancelled ? "cancelled" : "error", { error: err instanceof Error ? err.message : "Generation failed" });
   } finally {
-    req.off("close", onClose);
+    res.off("close", onClose);
     res.end();
   }
 });
@@ -265,7 +270,12 @@ studioRouter.post("/images/stream", slow, async (req, res) => {
   res.setHeader("Cache-Control", "no-cache");
   res.flushHeaders?.();
   const ctrl = new AbortController();
-  req.on("close", () => ctrl.abort());
+  // Abort on CLIENT disconnect (see /characters/stream: `req` closes as soon as
+  // the body is parsed on modern Node, so it can't be the disconnect signal).
+  const onClose = () => {
+    if (!res.writableEnded) ctrl.abort();
+  };
+  res.on("close", onClose);
   const send = (event: string, data: unknown) => {
     if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
@@ -319,6 +329,7 @@ studioRouter.post("/images/stream", slow, async (req, res) => {
     const cancelled = ctrl.signal.aborted || err instanceof ComfyCancelled;
     send(cancelled ? "cancelled" : "error", { error: err instanceof ComfyUnavailable ? err.message : err instanceof Error ? err.message : "Image generation failed" });
   } finally {
+    res.off("close", onClose);
     res.end();
   }
 });
