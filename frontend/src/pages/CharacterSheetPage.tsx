@@ -107,7 +107,7 @@ export function CharacterSheetPage({
       <Suspense fallback={<p>Loading sheet…</p>}>
         {isDnd5e ? (
           viewMode === "sheet" ? (
-            <TraditionalDnd5eSheet character={character} showPrivateNotes={!!showPrivateNotes} />
+            <TraditionalDnd5eSheet character={character} showPrivateNotes={!!showPrivateNotes} onSaved={setCharacter} />
           ) : (
             <Dnd5eSheet character={character} onSaved={setCharacter} readOnly={readOnly} />
           )

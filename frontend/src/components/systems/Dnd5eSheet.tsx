@@ -138,6 +138,11 @@ import {
   effectiveSpeed,
   initiativeBonus,
   d20Formula,
+  advanceEffectDurations,
+  clearRestDurations,
+  formatDurationEnded,
+  formatEffectDuration,
+  spellDurationFromText,
   SHEET_LAYOUTS,
   SHEET_LAYOUT_IDS,
   sheetUiForClass,
@@ -164,6 +169,8 @@ import { FamiliarPanel } from "./FamiliarPanel";
 import { CompanionPanel } from "./CompanionPanel";
 import { InvocationPickerModal, INVOCATION_PREFIX } from "./InvocationPickerModal";
 import { CollapsibleSection } from "./CollapsibleSection";
+import { DurationEditor } from "./DurationEditor";
+import { useEncounterRoundAdvance } from "../../hooks/useEncounterRoundAdvance";
 import { panel as box, card, cardRaised, badge } from "../../styles";
 import { LevelUpCelebration } from "./LevelUpCelebration";
 import "./sheet-play.css";
@@ -218,6 +225,13 @@ function AttackDetails({ unnamed, children }: { unnamed: boolean; children: Reac
   );
 }
 const TOME_CANTRIP_PREFIX = "tome-cantrip-";
+
+function concentrationTrackerValue(sheet: Dnd5eSheetData): string {
+  const spell = sheet.concentratingOn;
+  if (!spell) return "—";
+  const left = formatEffectDuration(spell.duration);
+  return left ? `${spell.spellName} (${left})` : spell.spellName;
+}
 
 export function Dnd5eSheet({
   character,
@@ -295,6 +309,7 @@ export function Dnd5eSheet({
   const [prepareSpellsOpen, setPrepareSpellsOpen] = useState(false);
   const [concentrationDamage, setConcentrationDamage] = useState("");
   const [concentrationMessage, setConcentrationMessage] = useState<string | null>(null);
+  const [durationNotice, setDurationNotice] = useState<string | null>(null);
   const [concentrationBusy, setConcentrationBusy] = useState(false);
   // Damage/heal panel (#173) -- opened by clicking the HP label, so the raw HP inputs stay
   // directly editable for corrections that aren't damage or healing.
@@ -1122,8 +1137,7 @@ export function Dnd5eSheet({
     }
   }
 
-  /** Clears what's being concentrated on. Only the marker is dropped -- the spell's effects were
-   * never modelled mechanically, so there's nothing else to unwind. */
+  /** Clears what's being concentrated on, and any effect that was riding on it. */
   function breakConcentration(reason: string) {
     const name = sheet.concentratingOn?.spellName;
     setSheet((prev) => ({
@@ -1245,6 +1259,10 @@ export function Dnd5eSheet({
 
   function longRest() {
     const nextExhaustion = Math.max(0, sheet.exhaustionLevel - 1);
+    const ended = formatDurationEnded([
+      ...sheet.activeEffects.map((effect) => effect.name),
+      ...(sheet.concentratingOn ? [sheet.concentratingOn.spellName] : []),
+    ]);
     setSheet((prev) => {
       const bonusDice = Math.max(1, Math.floor(prev.hitDiceTotal / 2));
       const pools = prev.hitDicePools.length > 0 ? recoverHitDicePools(prev.hitDicePools, bonusDice) : prev.hitDicePools;
@@ -1277,8 +1295,9 @@ export function Dnd5eSheet({
     setRestMessage(
       `Long rest: HP and spell slots restored, exhaustion -1, hit dice recovered.${
         martialPools.length > 0 ? " Martial resources restored." : ""
-      }`,
+      }${ended ? ` ${ended}` : ""}`,
     );
+    if (ended) setDurationNotice(ended);
     if (casterType === "prepared") setPrepareSpellsOpen(true);
   }
 
@@ -1299,9 +1318,12 @@ export function Dnd5eSheet({
       const hasPactSlots = sheet.spellSlots.some((slot) => slot.pool === "pact");
       const restoreAllSlots = !hasPactSlots && casterTypeForClass(sheet.class) === "pact" && characterClasses(sheet).length <= 1;
       const shortRestKeys = new Set(martialResetKeys(martialPools, "short"));
+      const rested = clearRestDurations(sheet.activeEffects, sheet.concentratingOn, "short");
+      const ended = formatDurationEnded(rested.expired);
       setSheet((prev) => {
         const usePools = prev.hitDicePools.length > 0 || characterClasses(prev).length > 1;
         const pools = usePools ? spendHitDice(prev.hitDicePools.length > 0 ? prev.hitDicePools : effectiveHitDicePools(prev), sides, n) : prev.hitDicePools;
+        const cleared = clearRestDurations(prev.activeEffects, prev.concentratingOn, "short");
         return {
         ...prev,
         hitDicePools: pools,
@@ -1315,6 +1337,8 @@ export function Dnd5eSheet({
         martialUsed: Object.fromEntries(
           Object.entries(prev.martialUsed).filter(([key]) => !shortRestKeys.has(key as MartialResourceKey)),
         ),
+        activeEffects: cleared.effects,
+        concentratingOn: cleared.concentration,
       };
       });
       setHpCurrent((prevHp) => {
@@ -1326,8 +1350,9 @@ export function Dnd5eSheet({
       setRestMessage(
         `Short rest: spent ${n}d${sides}, healed ${healed} HP (${roll.breakdown}).${
           hasPactSlots || restoreAllSlots ? " Pact Magic slots restored." : ""
-        }${shortRestKeys.size > 0 ? " Martial resources restored." : ""}`,
+        }${shortRestKeys.size > 0 ? " Martial resources restored." : ""}${ended ? ` ${ended}` : ""}`,
       );
+      if (ended) setDurationNotice(ended);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Rest failed");
     } finally {
@@ -1340,6 +1365,20 @@ export function Dnd5eSheet({
   // snapshot captured when the timer was scheduled.
   const sheetRef = useRef(sheet);
   sheetRef.current = sheet;
+
+  useEncounterRoundAdvance(
+    character.campaignId,
+    (rounds) => {
+      const current = sheetRef.current;
+      const result = advanceEffectDurations(current.activeEffects, current.concentratingOn, rounds);
+      if (!result.changed) return;
+      const next = { ...current, activeEffects: result.effects, concentratingOn: result.concentration };
+      sheetRef.current = next;
+      setSheet(next);
+      if (result.expired.length > 0) setDurationNotice(formatDurationEnded(result.expired));
+    },
+    isOwner && !readOnly,
+  );
   const nameRef = useRef(name);
   nameRef.current = name;
   const hpCurrentRef = useRef(hpCurrent);
@@ -2494,7 +2533,7 @@ export function Dnd5eSheet({
           ))}
           <span className={`tracker-pill${sheet.concentratingOn ? " tracker-pill--active" : ""}`}>
             Concentration
-            <span className="tracker-pill__value">{sheet.concentratingOn ? sheet.concentratingOn.spellName : "—"}</span>
+            <span className="tracker-pill__value">{concentrationTrackerValue(sheet)}</span>
           </span>
           {martialPools.map((pool, poolIndex) => {
             const available = martialResourceAvailable(sheet, pool);
@@ -2536,7 +2575,7 @@ export function Dnd5eSheet({
           ))}
           <span className={`tracker-pill${sheet.concentratingOn ? " tracker-pill--active" : ""}`}>
             Concentration
-            <span className="tracker-pill__value">{sheet.concentratingOn ? sheet.concentratingOn.spellName : "—"}</span>
+            <span className="tracker-pill__value">{concentrationTrackerValue(sheet)}</span>
           </span>
           {martialPools.map((pool, poolIndex) => {
             const available = martialResourceAvailable(sheet, pool);
@@ -3230,6 +3269,20 @@ export function Dnd5eSheet({
               <>
             <div style={{ marginBottom: "0.4rem" }}>
               Concentrating on <strong>{sheet.concentratingOn.spellName}</strong>
+              {formatEffectDuration(sheet.concentratingOn.duration) && (
+                <small style={{ color: "var(--text-muted)" }}> ({formatEffectDuration(sheet.concentratingOn.duration)})</small>
+              )}
+            </div>
+            <div style={{ marginBottom: "0.4rem" }}>
+              <DurationEditor
+                label="Concentration duration"
+                duration={sheet.concentratingOn.duration}
+                onChange={(duration) =>
+                  setSheet((prev) =>
+                    prev.concentratingOn ? { ...prev, concentratingOn: { ...prev.concentratingOn, duration } } : prev,
+                  )
+                }
+              />
             </div>
             <div style={{ display: "flex", gap: "0.4rem", alignItems: "center", flexWrap: "wrap" }}>
               <label>
@@ -3274,10 +3327,19 @@ export function Dnd5eSheet({
             having any yet) so the quick-toggle checkboxes below stay reachable at zero. */}
         <div className="play-card" style={{ ...box, flex: "0 0 auto" }}>
           <h3>Active effects</h3>
+          {durationNotice && (
+            <p style={{ margin: "0 0 0.4rem", fontSize: "0.85rem" }}>
+              <small>{durationNotice}</small>{" "}
+              <button type="button" onClick={() => setDurationNotice(null)}>
+                Dismiss
+              </button>
+            </p>
+          )}
           <div style={{ marginBottom: sheet.activeEffects.length > 0 ? "0.5rem" : 0 }}>
             {QUICK_CONDITIONS.map((c) => {
               const buff = SRD_SPELL_EFFECTS[c.srdId];
               if (!buff) return null;
+              const spellDuration = spellDurationFromText(SRD_SPELLS.find((s) => s.id === c.srdId)?.duration);
               // Checked against sourceSpellId, not a fixed id, so this reads as the same status
               // whether it came from actually casting the spell (SpellCastControl's onBuff,
               // which stamps sourceSpellId) or from this toggle -- prevents double-stacking if a
@@ -3300,11 +3362,10 @@ export function Dnd5eSheet({
                                 name: c.name,
                                 sourceSpellId: c.srdId,
                                 ...buff,
-                                // Unlike a spell you cast yourself, there's no way to know here
-                                // whether your own future concentration should break someone
-                                // else's Bless on you -- this is "on until manually toggled off",
-                                // matching how a toggled item's effect already behaves.
+                                // Someone else's Bless isn't our concentration, so it doesn't end
+                                // when we cast. It does take the spell's own duration when we know it.
                                 endsWithConcentration: false,
+                                ...(spellDuration ? { duration: { ...spellDuration } } : {}),
                               },
                             ],
                       )
@@ -3316,7 +3377,7 @@ export function Dnd5eSheet({
             })}
           </div>
           {sheet.activeEffects.map((e) => (
-            <div key={e.id} style={{ display: "flex", gap: "0.4rem", alignItems: "center", marginBottom: "0.3rem" }}>
+            <div key={e.id} style={{ display: "flex", gap: "0.4rem", alignItems: "center", marginBottom: "0.3rem", flexWrap: "wrap" }}>
               <span>
                 <strong>{e.name}</strong>
                 {": "}
@@ -3335,9 +3396,19 @@ export function Dnd5eSheet({
                   .join(", ")}
                 <small style={{ color: "var(--text-muted)" }}>
                   {" "}
-                  ({e.consumption === "once" ? "next hit" : "per hit"})
+                  ({[formatEffectDuration(e.duration), e.consumption === "once" ? "next hit" : "per hit"].filter(Boolean).join(", ")})
                 </small>
               </span>
+              <DurationEditor
+                label={`Duration for ${e.name}`}
+                duration={e.duration}
+                onChange={(duration) =>
+                  setSheet((prev) => ({
+                    ...prev,
+                    activeEffects: prev.activeEffects.map((effect) => (effect.id === e.id ? { ...effect, duration } : effect)),
+                  }))
+                }
+              />
               <button
                 type="button"
                 onClick={() =>
@@ -3876,11 +3947,16 @@ export function Dnd5eSheet({
                         : null
                     }
                     onConcentrate={() => {
+                      const duration = spellDurationFromText(srdSpell.duration);
                       setConcentrationMessage(null);
                       setConcentrationDamage("");
                       setSheet((prev) => ({
                         ...prev,
-                        concentratingOn: { spellId: srdSpell.id, spellName: srdSpell.name },
+                        concentratingOn: {
+                          spellId: srdSpell.id,
+                          spellName: srdSpell.name,
+                          ...(duration ? { duration: { ...duration } } : {}),
+                        },
                         // Only one concentration spell at a time, so whatever the previous one
                         // was contributing ends the moment this one starts -- runs before onBuff
                         // below adds this spell's own effect (functional setSheet updates apply
@@ -3889,7 +3965,8 @@ export function Dnd5eSheet({
                       }));
                     }}
                     buff={resolveSpellBuff(srdSpell.id, customSpells)}
-                    onBuff={(buff) =>
+                    onBuff={(buff) => {
+                      const duration = spellDurationFromText(srdSpell.duration);
                       setSheet((prev) => ({
                         ...prev,
                         activeEffects: [
@@ -3900,10 +3977,11 @@ export function Dnd5eSheet({
                             sourceSpellId: srdSpell.id,
                             ...buff,
                             endsWithConcentration: srdSpell.concentration ?? false,
+                            ...(duration ? { duration: { ...duration } } : {}),
                           },
                         ],
-                      }))
-                    }
+                      }));
+                    }}
                     critThreshold={sheet.critThreshold}
                     extraAttackDice={activeEffectSpellAttackDice(sheet)}
                     extraDamage={activeEffectSpellDamageDice(sheet).map((e) => ({

@@ -15,7 +15,7 @@ import {
 } from "../services/encounters.service.js";
 import { getCharacterRow } from "../services/characters.service.js";
 import { createRoll } from "../services/dice.service.js";
-import { emitToCampaign } from "../sockets/index.js";
+import { emitToCampaign, emitToUser } from "../sockets/index.js";
 
 export const encountersRouter = Router();
 
@@ -34,6 +34,7 @@ encountersRouter.post("/personal/start", async (req, res) => {
   }
 
   const encounter = await startPersonalEncounter(req.authUserId!, parsed.data.name);
+  emitToUser(req.authUserId!, "initiative:updated", encounter);
   res.status(201).json({ encounter });
 });
 
@@ -44,6 +45,7 @@ encountersRouter.post("/personal/end", async (req, res) => {
     return;
   }
   const encounter = await endEncounter(active.id);
+  emitToUser(req.authUserId!, "initiative:updated", encounter);
   res.json({ encounter });
 });
 
@@ -54,6 +56,7 @@ encountersRouter.post("/personal/advance-turn", async (req, res) => {
     return;
   }
   const encounter = await advanceTurn(active.id);
+  emitToUser(req.authUserId!, "initiative:updated", encounter);
   res.json({ encounter });
 });
 
