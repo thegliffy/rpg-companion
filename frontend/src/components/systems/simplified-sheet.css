@@ -1,0 +1,437 @@
+/* Simplified 5e sheet: the paper character sheet, with the edit view's live controls.
+ * Traditional sheet rules supply the ink, panels, and print palette. These rules only
+ * place the interactive pieces and keep a phone from inheriting the 900px single column. */
+
+.simplified-sheet.traditional-sheet {
+  max-width: 1180px;
+}
+
+.simplified-sheet.traditional-sheet .ts-main {
+  grid-template-columns: minmax(11.5rem, 14.5rem) minmax(0, 1.25fr) minmax(12.5rem, 16.5rem);
+}
+
+.simplified-sheet.traditional-sheet .ts-header {
+  display: block;
+}
+
+.simplified-sheet .ts-header-top {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.simplified-sheet .ts-header-id {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.simplified-sheet .ts-header-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.75rem;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.simplified-sheet .ts-header-title .ts-name {
+  min-width: 8rem;
+}
+
+.simplified-sheet.traditional-sheet .ts-meta-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.simplified-sheet.traditional-sheet .ts-two-col {
+  grid-template-columns: 1fr 1fr;
+}
+
+.simplified-sheet .ts-fieldset {
+  border: none;
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+  display: contents;
+}
+
+.simplified-sheet .ts-kicker {
+  display: block;
+  font-size: 0.6rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ts-muted);
+}
+
+.simplified-sheet input.ts-name {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.15;
+  width: 100%;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ts-ink);
+  padding: 0;
+  box-shadow: none;
+}
+
+.simplified-sheet input.ts-name:focus {
+  outline: none;
+  box-shadow: none;
+  border-bottom: 1px solid var(--ts-line);
+}
+
+.simplified-sheet input:not([type="checkbox"]):not([type="radio"]):not(.ts-name),
+.simplified-sheet select,
+.simplified-sheet textarea {
+  color: var(--ts-ink);
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--ts-rule);
+  border-radius: 0;
+  padding: 0.08rem 0.15rem;
+  font: inherit;
+  font-size: 0.82rem;
+  box-shadow: none;
+  width: auto;
+  max-width: 100%;
+}
+
+.simplified-sheet.traditional-sheet input.ts-wide:not([type="checkbox"]):not([type="radio"]),
+.simplified-sheet textarea {
+  width: 100%;
+}
+
+.simplified-sheet textarea {
+  min-height: 4.5rem;
+  border: 1px solid var(--ts-rule);
+  padding: 0.35rem;
+}
+
+.simplified-sheet input:focus,
+.simplified-sheet select:focus,
+.simplified-sheet textarea:focus {
+  outline: 1px solid var(--ts-line);
+  outline-offset: 1px;
+  border-color: var(--ts-line);
+  box-shadow: none;
+}
+
+.simplified-sheet button {
+  color: var(--ts-ink);
+  background: var(--ts-box);
+  border: 1px solid var(--ts-line);
+  border-radius: 2px;
+  padding: 0.12rem 0.45rem;
+  font-size: 0.72rem;
+  font-weight: 650;
+  line-height: 1.3;
+  box-shadow: none;
+  transform: none;
+}
+
+.simplified-sheet button:hover:not(:disabled),
+.simplified-sheet button:active:not(:disabled) {
+  color: var(--ts-ink);
+  background: color-mix(in srgb, var(--ts-ink) 8%, var(--ts-box));
+  border-color: var(--ts-line);
+  transform: none;
+}
+
+.simplified-sheet button.ts-roll:not(.ts-ab-mod) {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  font: inherit;
+  font-weight: 700;
+  color: var(--ts-ink);
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  text-align: inherit;
+}
+
+.simplified-sheet button.ts-roll:not(.ts-ab-mod):hover:not(:disabled),
+.simplified-sheet button.ts-roll:not(.ts-ab-mod):active:not(:disabled) {
+  background: transparent;
+  border: none;
+  color: var(--ts-ink);
+}
+
+.simplified-sheet button.ts-ab-mod {
+  border: 1px solid var(--ts-line);
+  border-radius: 50%;
+  width: 1.7rem;
+  height: 1.7rem;
+  padding: 0;
+  background: transparent;
+  text-decoration: none;
+  font-size: 0.85rem;
+}
+
+.simplified-sheet button.ts-stat-cell {
+  width: 100%;
+  border: 1px solid var(--ts-line);
+  border-radius: 0;
+  background: transparent;
+  padding: 0.3rem 0.2rem;
+  font-size: inherit;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.simplified-sheet button.ts-stat-cell:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ts-ink) 6%, transparent);
+  border-color: var(--ts-line);
+}
+
+.simplified-sheet .ts-ability-row .ts-ab-score {
+  width: 2.4rem;
+  text-align: center;
+  font-family: Georgia, serif;
+  font-size: 1.1rem;
+  font-weight: 700;
+  border: none;
+  background: transparent;
+  padding: 0;
+}
+
+.simplified-sheet.traditional-sheet input.ts-inline-num:not([type="checkbox"]):not([type="radio"]),
+.simplified-sheet.traditional-sheet .ts-slots input:not([type="checkbox"]),
+.simplified-sheet.traditional-sheet .ts-ability-row input.ts-ab-score:not([type="checkbox"]) {
+  width: 2.6rem;
+  text-align: center;
+}
+
+.simplified-sheet.traditional-sheet .ts-ability-row input.ts-ab-score:not([type="checkbox"]) {
+  width: 2.4rem;
+  font-family: Georgia, serif;
+  font-size: 1.1rem;
+  font-weight: 700;
+  border-bottom: none;
+  padding: 0;
+}
+
+.simplified-sheet .ts-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.45rem;
+  align-items: center;
+  margin-top: 0.35rem;
+}
+
+.simplified-sheet .ts-actions input[type="number"] {
+  width: 4.2rem;
+}
+
+.simplified-sheet .ts-note {
+  margin: 0.25rem 0 0;
+  font-size: 0.72rem;
+  color: var(--ts-muted);
+}
+
+.simplified-sheet .ts-hp-meter {
+  height: 4px;
+  background: var(--ts-rule);
+  margin-top: 0.3rem;
+}
+
+.simplified-sheet .ts-hp-meter > span {
+  display: block;
+  height: 100%;
+  background: var(--ts-ink);
+}
+
+.simplified-sheet .ts-hp-meter.is-low > span {
+  background: #8a5a12;
+}
+
+.simplified-sheet .ts-hp-meter.is-critical > span {
+  background: #8a1c1c;
+}
+
+.simplified-sheet .ts-conditions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.12rem 0.45rem;
+  margin-top: 0.35rem;
+  font-size: 0.72rem;
+}
+
+.simplified-sheet .ts-conditions label,
+.simplified-sheet .ts-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin: 0;
+  font-size: inherit;
+  font-weight: 500;
+  color: inherit;
+}
+
+.simplified-sheet .ts-skill-row button.ts-roll,
+.simplified-sheet .ts-save-row button.ts-roll {
+  font-size: 0.78rem;
+}
+
+.simplified-sheet .ts-attack {
+  border-bottom: 1px solid var(--ts-rule);
+  padding: 0.28rem 0 0.35rem;
+}
+
+.simplified-sheet .ts-attack-id {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.7rem;
+  align-items: baseline;
+}
+
+.simplified-sheet .ts-spells {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.simplified-sheet .ts-spell {
+  break-inside: avoid;
+  padding: 0.28rem 0;
+  border-bottom: 1px solid var(--ts-rule);
+}
+
+.simplified-sheet .ts-slots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.75rem;
+  align-items: center;
+  margin: 0 0 0.45rem;
+  font-size: 0.78rem;
+}
+
+.simplified-sheet .ts-slots input {
+  width: 2.4rem;
+  text-align: center;
+}
+
+.simplified-sheet .ts-fold {
+  border: 1px solid var(--ts-rule);
+  background: color-mix(in srgb, var(--ts-box) 92%, var(--ts-fill));
+  padding: 0.35rem 0.5rem;
+  margin-top: 0.4rem;
+}
+
+.simplified-sheet .ts-fold > summary {
+  cursor: pointer;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.simplified-sheet .ts-fold > summary + * {
+  margin-top: 0.4rem;
+}
+
+.simplified-sheet .ts-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.75rem;
+  align-items: center;
+  margin: 0 0 0.45rem;
+  font-size: 0.75rem;
+}
+
+.simplified-sheet .ts-rollmode {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.7rem;
+  align-items: center;
+  margin: 0 0 0.45rem;
+  font-size: 0.75rem;
+}
+
+.simplified-sheet .ts-item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.55rem;
+  align-items: center;
+  padding: 0.2rem 0;
+  border-bottom: 1px solid var(--ts-rule);
+  font-size: 0.78rem;
+}
+
+.simplified-sheet .ts-item input[type="text"],
+.simplified-sheet .ts-item input:not([type="checkbox"]):not([type="radio"]) {
+  width: auto;
+  min-width: 0;
+}
+
+.simplified-sheet .ts-item input[placeholder="Item"] {
+  flex: 1 1 8rem;
+}
+
+@media (max-width: 1080px) {
+  .simplified-sheet.traditional-sheet .ts-main {
+    grid-template-columns: minmax(11rem, 14rem) minmax(0, 1fr);
+  }
+
+  .simplified-sheet .ts-col-skills {
+    grid-column: 1 / -1;
+  }
+}
+
+.simplified-sheet .ts-hp-nums {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.15rem;
+  white-space: nowrap;
+}
+
+.simplified-sheet.traditional-sheet .ts-hp-nums input.ts-inline-num:not([type="checkbox"]):not([type="radio"]) {
+  width: 2.7rem;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 1.15rem;
+  font-weight: 700;
+  border-bottom: none;
+  padding: 0;
+  text-align: center;
+}
+
+@media (max-width: 720px) {
+  .simplified-sheet.traditional-sheet {
+    padding: 0.35rem;
+  }
+
+  .simplified-sheet.traditional-sheet .ts-main,
+  .simplified-sheet.traditional-sheet .ts-two-col,
+  .simplified-sheet.traditional-sheet .ts-meta-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .simplified-sheet .ts-header-top {
+    grid-template-columns: 96px minmax(0, 1fr);
+    gap: 0.55rem;
+  }
+
+  .simplified-sheet .ts-header-title {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .simplified-sheet .ts-col-skills {
+    grid-column: auto;
+  }
+}
+
+@media print {
+  .simplified-sheet .ts-actions,
+  .simplified-sheet .ts-rollmode,
+  .simplified-sheet .ts-status {
+    display: none !important;
+  }
+}
