@@ -1,5 +1,5 @@
-import { useState } from "react";
-import type { Character, Pf2eSheetData, Pf2eAbility, Pf2eRank } from "shared";
+import { useEffect, useRef, useState } from "react";
+import type { Character, CharacterDraft, Pf2eSheetData, Pf2eAbility, Pf2eRank } from "shared";
 import {
   pf2eSheetSchema,
   PF2E_ABILITIES,
@@ -12,7 +12,8 @@ import {
   pf2ePerceptionBonus,
   formatModifier,
 } from "shared";
-import * as charactersApi from "../../api/characters";
+import { bootCharacterDraft, normalizePf2eDraft, type CharacterBoot } from "../../characterDraft";
+import { useCharacterConflict } from "../../hooks/useCharacterConflict";
 import { panel as box } from "../../styles";
 
 const numInput: React.CSSProperties = { width: "3.5rem", textAlign: "center" };
@@ -36,13 +37,65 @@ export function Pf2eSheet({
   character: Character;
   onSaved: (c: Character) => void;
 }) {
-  const [sheet, setSheet] = useState<Pf2eSheetData>(() => pf2eSheetSchema.parse(character.sheetData ?? {}));
-  const [name, setName] = useState(character.name);
-  const [hpCurrent, setHpCurrent] = useState(character.hpCurrent != null ? String(character.hpCurrent) : "");
-  const [hpMax, setHpMax] = useState(character.hpMax != null ? String(character.hpMax) : "");
+  const bootRef = useRef<CharacterBoot | null>(null);
+  const [sheet, setSheet] = useState<Pf2eSheetData>(() => {
+    const boot = bootCharacterDraft(character, normalizePf2eDraft);
+    bootRef.current = boot;
+    return boot.draft.sheetData as Pf2eSheetData;
+  });
+  const [name, setName] = useState(() => bootRef.current?.draft.name ?? character.name);
+  const [hpCurrent, setHpCurrent] = useState(() =>
+    bootRef.current?.draft.hpCurrent != null ? String(bootRef.current.draft.hpCurrent) : "",
+  );
+  const [hpMax, setHpMax] = useState(() => (bootRef.current?.draft.hpMax != null ? String(bootRef.current.draft.hpMax) : ""));
+  const notesRef = useRef(bootRef.current?.draft.notes ?? null);
+  const backstoryRef = useRef(bootRef.current?.draft.backstory ?? null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedFlash, setSavedFlash] = useState(false);
+
+  function currentDraft(): CharacterDraft {
+    return normalizePf2eDraft({
+      name,
+      hpCurrent: hpCurrent === "" ? null : Number(hpCurrent),
+      hpMax: hpMax === "" ? null : Number(hpMax),
+      notes: notesRef.current,
+      backstory: backstoryRef.current,
+      sheetData: sheet,
+    });
+  }
+
+  function applyPf2eDraft(draft: CharacterDraft) {
+    const parsed = pf2eSheetSchema.parse(draft.sheetData ?? {});
+    notesRef.current = draft.notes;
+    backstoryRef.current = draft.backstory;
+    setName(draft.name);
+    setHpCurrent(draft.hpCurrent == null ? "" : String(draft.hpCurrent));
+    setHpMax(draft.hpMax == null ? "" : String(draft.hpMax));
+    setSheet(parsed);
+  }
+
+  const conflict = useCharacterConflict({
+    character,
+    normalize: normalizePf2eDraft,
+    getLocalDraft: currentDraft,
+    applyDraft: applyPf2eDraft,
+    onSaved,
+    initialConflict: bootRef.current?.pending ?? null,
+  });
+
+  useEffect(() => {
+    if (conflict.isBlocking()) return;
+    notesRef.current = character.notes?.trim() ? character.notes : null;
+    backstoryRef.current = character.backstory?.trim() ? character.backstory : null;
+    // The notes refs are read by the next save; character identity is the signal that the server copy moved.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [character]);
+
+  useEffect(() => {
+    conflict.remember();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sheet, name, hpCurrent, hpMax, character]);
 
   function set<K extends keyof Pf2eSheetData>(key: K, value: Pf2eSheetData[K]) {
     setSheet((prev) => ({ ...prev, [key]: value }));
@@ -58,13 +111,17 @@ export function Pf2eSheet({
     setSaving(true);
     setError(null);
     try {
-      const updated = await charactersApi.updateCharacter(character.id, {
+      const updated = await conflict.saveFields({
         name,
         hpCurrent: hpCurrent === "" ? null : Number(hpCurrent),
         hpMax: hpMax === "" ? null : Number(hpMax),
         sheetData: sheet,
         expectedUpdatedAt: character.updatedAt,
       });
+      if (!updated) {
+        setError("This character was edited elsewhere — choose which version to keep.");
+        return;
+      }
       onSaved(updated);
       setSavedFlash(true);
       setTimeout(() => setSavedFlash(false), 1500);
@@ -247,7 +304,8 @@ export function Pf2eSheet({
         </label>
       </div>
 
-      {error && <p style={{ color: "var(--danger)" }}>{error}</p>}
+      {conflict.dialog}
+      {error && !conflict.blocking && <p style={{ color: "var(--danger)" }}>{error}</p>}
       <div>
         <button onClick={save} disabled={saving} style={{ fontSize: "1.1rem", padding: "0.5rem 2rem" }}>
           {saving ? "Saving…" : "Save sheet"}

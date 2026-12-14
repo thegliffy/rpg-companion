@@ -94,7 +94,7 @@ export const updateCharacterSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
   hpCurrent: z.number().int().nullable().optional(),
   hpMax: z.number().int().nullable().optional(),
-  notes: z.string().max(4000).optional(),
+  notes: z.string().max(4000).nullable().optional(),
   backstory: z.string().max(8000).nullable().optional(),
   sheetData: z.unknown().optional(),
   /** When set, the update fails with 409 if the stored `updatedAt` does not match (optimistic concurrency). */
