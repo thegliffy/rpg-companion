@@ -14,6 +14,7 @@ export function createSocketServer(httpServer: http.Server, sessionMiddleware: R
 
   io.on("connection", (socket) => {
     const session = (socket.request as unknown as { session?: { userId?: number } }).session;
+    if (session?.userId) socket.join(`user:${session.userId}`);
 
     socket.on("campaign:join", ({ campaignId }: { campaignId: number }) => {
       const userId = session?.userId;
@@ -41,4 +42,9 @@ export function getIO(): Server {
 
 export function emitToCampaign(campaignId: number, event: string, payload: unknown) {
   getIO().to(`campaign:${campaignId}`).emit(event, payload);
+}
+
+/** Personal encounters have no campaign room. The owner's open sheet hears round advances here. */
+export function emitToUser(userId: number, event: string, payload: unknown) {
+  getIO().to(`user:${userId}`).emit(event, payload);
 }

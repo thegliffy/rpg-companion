@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Character, CustomContent, Dnd5eSheetData, Dnd5eAbility, SrdSpell } from "shared";
 import {
   dnd5eSheetSchema,
@@ -33,11 +33,16 @@ import {
   adjustHpMax,
   resolveD20Modifier,
   situationalConditionNotes,
+  advanceEffectDurations,
+  formatDurationEnded,
+  formatEffectDuration,
 } from "shared";
 import { spellComponentMark, withSpellRules } from "shared/spell-rules";
 import * as charactersApi from "../../api/characters";
+import { useAuth } from "../../context/AuthContext";
 import { InspirationToggle } from "./InspirationControls";
 import { useCustomContent } from "../../hooks/useCustomContent";
+import { useEncounterRoundAdvance } from "../../hooks/useEncounterRoundAdvance";
 import { SpellRulesText } from "./SpellRulesText";
 import "./traditional-sheet.css";
 import "./spell-rules.css";
@@ -68,10 +73,79 @@ export function TraditionalDnd5eSheet({
   readOnly?: boolean;
   onSaved?: (character: Character) => void;
 }) {
+  const { user } = useAuth();
+  const isOwner = user?.id === character.ownerUserId;
   // Parsed (not just cast) so a row stored before a schema field existed still gets that field's
   // default -- the sheet's own edit view (Dnd5eSheet.tsx) already does this; a raw cast left every
   // array/object field `undefined` on an old row, throwing on the very first .map()/spread below.
-  const sheet = dnd5eSheetSchema.parse(character.sheetData ?? {});
+  const [sheet, setSheet] = useState(() => dnd5eSheetSchema.parse(character.sheetData ?? {}));
+  const [durationNotice, setDurationNotice] = useState<string | null>(null);
+  const sheetRef = useRef(sheet);
+  sheetRef.current = sheet;
+  const updatedAtRef = useRef(character.updatedAt);
+  const saveInFlight = useRef(false);
+  const queuedSheet = useRef<Dnd5eSheetData | null>(null);
+  const inspirationRef = useRef(false);
+
+  // Adopt the saved character when its revision changes so an Inspiration toggle
+  // (or any other save) shows up. A duration tick keeps its own state until that save lands.
+  useEffect(() => {
+    const parsed = dnd5eSheetSchema.parse(character.sheetData ?? {});
+    sheetRef.current = parsed;
+    updatedAtRef.current = character.updatedAt;
+    setSheet(parsed);
+  }, [character.id, character.updatedAt]);
+
+  useEffect(() => {
+    setDurationNotice(null);
+  }, [character.id]);
+
+  async function persistDurations(next: Dnd5eSheetData) {
+    if (readOnly || !isOwner || next.status !== "active") return;
+    if (saveInFlight.current) {
+      queuedSheet.current = next;
+      return;
+    }
+    saveInFlight.current = true;
+    try {
+      const updated = await charactersApi.updateCharacter(character.id, {
+        sheetData: next,
+        expectedUpdatedAt: updatedAtRef.current,
+      });
+      updatedAtRef.current = updated.updatedAt;
+      onSaved?.(updated);
+    } catch (err) {
+      queuedSheet.current = null;
+      if (err instanceof charactersApi.ApiError && err.status === 409) {
+        setDurationNotice("Sheet changed elsewhere — reload to keep tracking durations.");
+      }
+    } finally {
+      saveInFlight.current = false;
+      const pending = queuedSheet.current;
+      queuedSheet.current = null;
+      if (pending) void persistDurations(pending);
+    }
+  }
+
+  useEncounterRoundAdvance(
+    character.campaignId,
+    (rounds) => {
+      const current = sheetRef.current;
+      const result = advanceEffectDurations(current.activeEffects, current.concentratingOn, rounds);
+      if (!result.changed) return;
+      const next = {
+        ...current,
+        activeEffects: result.effects,
+        concentratingOn: result.concentration,
+        inspiration: inspirationRef.current,
+      };
+      sheetRef.current = next;
+      setSheet(next);
+      if (result.expired.length > 0) setDurationNotice(formatDurationEnded(result.expired));
+      void persistDurations(next);
+    },
+    isOwner && !readOnly && sheet.status === "active",
+  );
   const { spells: customSpells } = useCustomContent();
   const [portraitOk, setPortraitOk] = useState(true);
   const [inspirationBusy, setInspirationBusy] = useState(false);
@@ -81,6 +155,7 @@ export function TraditionalDnd5eSheet({
   const [inspirationDraft, setInspirationDraft] = useState<{ updatedAt: string; value: boolean } | null>(null);
   const inspirationOn =
     inspirationDraft && inspirationDraft.updatedAt === character.updatedAt ? inspirationDraft.value : sheet.inspiration;
+  inspirationRef.current = inspirationOn;
 
   async function toggleInspiration(next: boolean) {
     if (readOnly || inspirationBusy || !onSaved) return;
@@ -88,12 +163,14 @@ export function TraditionalDnd5eSheet({
     setInspirationDraft({ updatedAt: character.updatedAt, value: next });
     setInspirationBusy(true);
     try {
-      const raw = character.sheetData;
-      const base = raw && typeof raw === "object" && !Array.isArray(raw) ? { ...(raw as Record<string, unknown>) } : {};
+      // Start from the sheet on screen so a duration tick that hasn't round-tripped yet
+      // isn't replaced by the last saved payload.
       const updated = await charactersApi.updateCharacter(character.id, {
-        sheetData: { ...base, inspiration: next },
-        expectedUpdatedAt: character.updatedAt,
+        sheetData: { ...sheetRef.current, inspiration: next },
+        expectedUpdatedAt: updatedAtRef.current,
       });
+      updatedAtRef.current = updated.updatedAt;
+      sheetRef.current = dnd5eSheetSchema.parse(updated.sheetData ?? {});
       onSaved(updated);
     } catch (err) {
       setInspirationDraft(null);
@@ -313,6 +390,26 @@ export function TraditionalDnd5eSheet({
                 {note}
               </p>
             ))}
+            {(sheet.concentratingOn || sheet.activeEffects.length > 0 || durationNotice) && (
+              <div style={{ marginTop: "0.45rem", fontSize: "0.78rem" }}>
+                <strong>Active effects</strong>
+                {sheet.concentratingOn && (
+                  <p style={{ margin: "0.2rem 0 0" }}>
+                    Concentration: {sheet.concentratingOn.spellName}
+                    {formatEffectDuration(sheet.concentratingOn.duration)
+                      ? ` (${formatEffectDuration(sheet.concentratingOn.duration)})`
+                      : ""}
+                  </p>
+                )}
+                {sheet.activeEffects.map((effect) => (
+                  <p key={effect.id} style={{ margin: "0.15rem 0 0" }}>
+                    {effect.name}
+                    {formatEffectDuration(effect.duration) ? ` — ${formatEffectDuration(effect.duration)}` : ""}
+                  </p>
+                ))}
+                {durationNotice && <p className="ts-muted" style={{ margin: "0.2rem 0 0" }}>{durationNotice}</p>}
+              </div>
+            )}
           </section>
 
           <section className="ts-panel">

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { effectDurationSchema } from "./effect-duration.js";
 import { adjustedMovementSpeed } from "./roll-modifiers.js";
 import type { ConditionSource } from "./roll-modifiers.js";
 
@@ -365,6 +366,8 @@ export const activeEffectSchema = buffEffectSchema.extend({
   // True for effects from a concentration spell -- cleared alongside concentratingOn by
   // breakConcentration() and a failed concentration save, so the two can't drift apart.
   endsWithConcentration: z.boolean().default(false),
+  // Absent on sheets saved before durations: the effect lasts until removed by hand.
+  duration: effectDurationSchema.optional(),
 });
 export type ActiveEffect = z.infer<typeof activeEffectSchema>;
 
@@ -568,6 +571,8 @@ const dnd5eSheetObject = z.object({
     .object({
       spellId: z.string().trim().max(100),
       spellName: z.string().trim().max(100),
+      // Absent on older sheets: concentration lasts until broken by hand, damage, or another spell.
+      duration: effectDurationSchema.optional(),
     })
     .nullable()
     .default(null),
