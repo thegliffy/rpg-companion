@@ -25,6 +25,9 @@ import {
 import { findDuplicateContent } from "../services/contentDedupe.service.js";
 import { generateImage, AiUnavailableError } from "../services/ai.service.js";
 import { saveGeneratedImage, portraitFilePath, mimeTypeForFilename } from "../lib/portraits.js";
+import { DEFAULT_NEGATIVE_PROMPT } from "shared";
+import { attachStudioUse, indexImageBuffer } from "../services/studio/library.js";
+import { getAiSecrets } from "../services/settings.service.js";
 import { rateLimit } from "../middleware/rateLimit.js";
 import fs from "node:fs";
 
@@ -197,9 +200,22 @@ customContentRouter.post("/:id/generate-art", requireCustomContentOwnerOrManager
   const instructions = typeof req.body?.instructions === "string" ? req.body.instructions.trim().slice(0, 500) : "";
   const row = req.customContentRow!;
   try {
-    const buffer = await generateImage(buildContentArtPrompt(row, instructions || undefined));
+    const prompt = buildContentArtPrompt(row, instructions || undefined);
+    const buffer = await generateImage(prompt);
     const filename = saveGeneratedImage(`content-${row.id}`, buffer);
     await updateCustomContent(row.id, { imageFilename: filename });
+    const secrets = getAiSecrets();
+    const image = indexImageBuffer({
+      userId: req.authUserId!,
+      buffer,
+      prompt,
+      negativePrompt: DEFAULT_NEGATIVE_PROMPT,
+      style: "painted",
+      checkpoint: secrets.comfyCheckpoint,
+      workflow: "default",
+      feature: row.type === "monster" ? "monster" : "image",
+    });
+    if (row.type === "monster") attachStudioUse(image.id, "monster", row.id);
     res.status(201).json({ content: getCustomContent(row.id) });
   } catch (err) {
     if (err instanceof AiUnavailableError) {

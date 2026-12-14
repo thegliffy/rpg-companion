@@ -1,7 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
+import { isSafeImageFilename, resolveInsideDir } from "./safePath.js";
 
-const PORTRAITS_DIR = path.join(path.dirname(process.env.DATABASE_PATH ?? "../data/app.db"), "portraits");
+export function portraitsDir(): string {
+  return path.join(path.dirname(path.resolve(process.env.DATABASE_PATH ?? "../data/app.db")), "portraits");
+}
 
 export const ALLOWED_PORTRAIT_MIME_TYPES: Record<string, string> = {
   "image/jpeg": "jpg",
@@ -13,7 +16,7 @@ export const ALLOWED_PORTRAIT_MIME_TYPES: Record<string, string> = {
 export const MAX_PORTRAIT_BYTES = 5 * 1024 * 1024;
 
 function ensureDir() {
-  fs.mkdirSync(PORTRAITS_DIR, { recursive: true });
+  fs.mkdirSync(portraitsDir(), { recursive: true });
 }
 
 /** Detect image type from magic bytes; ignores client-declared MIME. */
@@ -60,19 +63,26 @@ export function savePortrait(characterId: number, buffer: Buffer, _mimetype?: st
   removePortraitFile(characterId);
 
   const filename = `${characterId}.${ext}`;
-  fs.writeFileSync(path.join(PORTRAITS_DIR, filename), buffer);
+  const file = resolveInsideDir(portraitsDir(), filename);
+  if (!file) throw new Error("Invalid portrait filename");
+  fs.writeFileSync(file, buffer);
   return filename;
 }
 
 export function removePortraitFile(characterId: number) {
   for (const ext of Object.values(ALLOWED_PORTRAIT_MIME_TYPES)) {
-    const p = path.join(PORTRAITS_DIR, `${characterId}.${ext}`);
-    if (fs.existsSync(p)) fs.unlinkSync(p);
+    const p = resolveInsideDir(portraitsDir(), `${characterId}.${ext}`);
+    if (p && fs.existsSync(p)) fs.unlinkSync(p);
   }
 }
 
+/**
+ * Path of a portrait file inside the portraits directory.
+ * Unsafe names (traversal, absolute paths) resolve to a nonexistent sentinel
+ * so callers that check `existsSync` respond with 404 instead of reading outside the dir.
+ */
 export function portraitFilePath(filename: string): string {
-  return path.join(PORTRAITS_DIR, filename);
+  return resolveInsideDir(portraitsDir(), filename) ?? path.join(portraitsDir(), ".rejected");
 }
 
 export function mimeTypeForFilename(filename: string): string {
@@ -88,18 +98,23 @@ export function saveGeneratedImage(basename: string, buffer: Buffer): string {
   if (!detected) {
     throw new Error("Unsupported or invalid image file");
   }
+  const filename = `${basename}.${ALLOWED_PORTRAIT_MIME_TYPES[detected]}`;
+  if (!isSafeImageFilename(filename)) {
+    throw new Error("Invalid image name");
+  }
   ensureDir();
   for (const ext of Object.values(ALLOWED_PORTRAIT_MIME_TYPES)) {
-    const p = path.join(PORTRAITS_DIR, `${basename}.${ext}`);
-    if (fs.existsSync(p)) fs.unlinkSync(p);
+    const previous = resolveInsideDir(portraitsDir(), `${basename}.${ext}`);
+    if (previous && fs.existsSync(previous)) fs.unlinkSync(previous);
   }
-  const filename = `${basename}.${ALLOWED_PORTRAIT_MIME_TYPES[detected]}`;
-  fs.writeFileSync(path.join(PORTRAITS_DIR, filename), buffer);
+  const file = resolveInsideDir(portraitsDir(), filename);
+  if (!file) throw new Error("Invalid image name");
+  fs.writeFileSync(file, buffer);
   return filename;
 }
 
 export function removeGeneratedImage(filename: string | null) {
   if (!filename) return;
-  const p = path.join(PORTRAITS_DIR, filename);
-  if (fs.existsSync(p)) fs.unlinkSync(p);
+  const p = resolveInsideDir(portraitsDir(), filename);
+  if (p && fs.existsSync(p)) fs.unlinkSync(p);
 }

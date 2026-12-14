@@ -1,9 +1,11 @@
 import { eq } from "drizzle-orm";
 import { db } from "../db/client.js";
 import { npcs, campaigns } from "../db/schema.js";
-import type { Npc, CreateNpcInput, UpdateNpcInput, NpcStatBlock } from "shared";
+import { DEFAULT_NEGATIVE_PROMPT, type Npc, type CreateNpcInput, type UpdateNpcInput, type NpcStatBlock } from "shared";
 import { generateNpc, generateImage, type NpcProse } from "./ai.service.js";
 import { saveGeneratedImage, removeGeneratedImage } from "../lib/portraits.js";
+import { getAiSecrets } from "./settings.service.js";
+import { attachStudioUse, detachStudioUses, indexImageBuffer } from "./studio/library.js";
 
 function parseStatBlock(raw: string | null): NpcStatBlock | null {
   if (!raw) return null;
@@ -54,6 +56,7 @@ export async function createNpc(campaignId: number, input: CreateNpcInput): Prom
 }
 
 export async function updateNpc(id: number, updates: UpdateNpcInput & { imageFilename?: string | null }): Promise<Npc | null> {
+  if (updates.imageFilename !== undefined) detachStudioUses("npc", id);
   const { statBlock, ...rest } = updates;
   const values: Record<string, unknown> = { ...rest, updatedAt: new Date().toISOString() };
   if (statBlock !== undefined) values.statBlock = statBlock ? JSON.stringify(statBlock) : null;
@@ -64,6 +67,7 @@ export async function updateNpc(id: number, updates: UpdateNpcInput & { imageFil
 export async function deleteNpc(id: number): Promise<boolean> {
   const row = getNpcRow(id);
   if (!row) return false;
+  detachStudioUses("npc", id);
   removeGeneratedImage(row.imageFilename);
   await db.delete(npcs).where(eq(npcs.id, id));
   return true;
@@ -103,10 +107,29 @@ export function buildNpcArtPrompt(npc: Npc, instructions?: string): string {
   return parts;
 }
 
-export async function generateNpcArt(id: number, instructions?: string): Promise<Npc | null> {
+export async function generateNpcArt(id: number, instructions?: string, userId?: number): Promise<Npc | null> {
   const npc = getNpcRow(id);
   if (!npc) return null;
-  const buffer = await generateImage(buildNpcArtPrompt(toNpc(npc), instructions));
+  const prompt = buildNpcArtPrompt(toNpc(npc), instructions);
+  const seed = Math.floor(Math.random() * 2 ** 52);
+  const buffer = await generateImage(prompt, seed);
   const filename = saveGeneratedImage(`npc-${id}`, buffer);
-  return updateNpc(id, { imageFilename: filename });
+  const updated = await updateNpc(id, { imageFilename: filename });
+  if (userId && updated) {
+    const secrets = getAiSecrets();
+    const image = indexImageBuffer({
+      userId,
+      buffer,
+      prompt,
+      negativePrompt: DEFAULT_NEGATIVE_PROMPT,
+      seed,
+      style: "portrait",
+      checkpoint: secrets.portraitCheckpoint.trim() || secrets.comfyCheckpoint,
+      workflow: "default",
+      feature: "npc",
+      campaignId: npc.campaignId,
+    });
+    attachStudioUse(image.id, "npc", id);
+  }
+  return updated;
 }

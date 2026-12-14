@@ -6,6 +6,7 @@ import { characters, users, campaigns } from "../db/schema.js";
 import type { Character, Dnd5eSheetData, AdminCharacterSummary } from "shared";
 import { duplicateCharacterName, sheetForTransfer } from "shared";
 import { portraitFilePath, removePortraitFile, savePortrait } from "../lib/portraits.js";
+import { detachStudioUses } from "./studio/library.js";
 import { isGlobalAdmin } from "./users.service.js";
 import { getMembership } from "./campaigns.service.js";
 
@@ -262,11 +263,14 @@ export async function setCharacterCampaign(id: number, campaignId: number | null
 }
 
 export async function deleteCharacter(id: number) {
+  detachStudioUses("character", id);
   await db.delete(characters).where(eq(characters.id, id));
   removePortraitFile(id);
 }
 
 export async function setCharacterPortrait(id: number, filename: string | null) {
+  // A new upload or a cleared portrait is no longer the studio image that was copied here.
+  detachStudioUses("character", id);
   await db
     .update(characters)
     .set({ portraitFilename: filename, updatedAt: new Date().toISOString() })

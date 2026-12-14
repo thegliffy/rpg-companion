@@ -75,11 +75,11 @@ export function proposeNpcs(body: {
   }).then(parseOrThrow);
 }
 
-export function saveNpcs(campaignId: number, drafts: NpcDraft[]): Promise<{ npcs: Npc[] }> {
+export function saveNpcs(campaignId: number, drafts: NpcDraft[], portraitImageIds?: (number | null)[]): Promise<{ npcs: Npc[] }> {
   return fetch("/api/studio/npcs/save", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ campaignId, drafts }),
+    body: JSON.stringify({ campaignId, drafts, portraitImageIds }),
   }).then(parseOrThrow);
 }
 
@@ -126,6 +126,104 @@ export async function streamImages(
 
 export function studioImageUrl(id: number): string {
   return `/api/studio/images/${id}`;
+}
+
+export function studioImageDownloadUrl(id: number): string {
+  return `/api/studio/images/${id}?download=1`;
+}
+
+/** Session handoff from the gallery into the AI Studio image tab. */
+export const STUDIO_IMAGE_DRAFT_KEY = "rpg-companion.studio-image-draft";
+
+export interface StudioImageDraft {
+  subject: string;
+  negative?: string;
+  styleId?: string;
+  seed?: string;
+}
+
+export interface LibraryUse {
+  entityType: "character" | "npc" | "monster";
+  entityId: number;
+  name: string;
+  campaignId: number | null;
+}
+
+export interface LibraryImage {
+  id: number;
+  filename: string;
+  createdAt: string;
+  prompt: string;
+  negativePrompt: string;
+  checkpoint: string;
+  workflow: string;
+  seed: number | null;
+  style: string;
+  feature: string;
+  campaignId: number | null;
+  favorite: boolean;
+  tags: string[];
+  uses: LibraryUse[];
+}
+
+export interface LibraryTargets {
+  campaigns: { id: number; name: string }[];
+  characters: { id: number; name: string; campaignId: number | null }[];
+  npcs: { id: number; name: string; campaignId: number; campaignName: string }[];
+  monsters: { id: number; name: string }[];
+}
+
+export function listLibrary(query: {
+  campaignId?: number | "";
+  kind?: string;
+  q?: string;
+  sort?: string;
+  favorite?: boolean;
+} = {}): Promise<{ images: LibraryImage[]; unusedCount: number }> {
+  const params = new URLSearchParams();
+  if (query.kind && query.kind !== "all") params.set("kind", query.kind);
+  if (query.sort) params.set("sort", query.sort);
+  if (query.q) params.set("q", query.q);
+  if (query.favorite) params.set("favorite", "1");
+  if (typeof query.campaignId === "number") params.set("campaignId", String(query.campaignId));
+  const qs = params.toString();
+  return fetch(`/api/studio/library${qs ? `?${qs}` : ""}`).then(parseOrThrow);
+}
+
+export function getLibraryImage(id: number): Promise<{ image: LibraryImage }> {
+  return fetch(`/api/studio/library/${id}`).then(parseOrThrow);
+}
+
+export function libraryTargets(): Promise<LibraryTargets> {
+  return fetch("/api/studio/library/targets").then(parseOrThrow);
+}
+
+export function updateLibraryImage(id: number, patch: { favorite?: boolean; tags?: string[] }): Promise<{ image: LibraryImage }> {
+  return fetch(`/api/studio/library/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  }).then(parseOrThrow);
+}
+
+export function assignLibraryImage(id: number, entityType: LibraryUse["entityType"], entityId: number): Promise<{ image: LibraryImage }> {
+  return fetch(`/api/studio/library/${id}/assign`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ entityType, entityId }),
+  }).then(parseOrThrow);
+}
+
+export function deleteLibraryImages(ids: number[]): Promise<{ deleted: number[]; cleared: LibraryUse[] }> {
+  return fetch("/api/studio/library/delete", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ids }),
+  }).then(parseOrThrow);
+}
+
+export function deleteUnusedLibraryImages(): Promise<{ deleted: number[]; cleared: LibraryUse[] }> {
+  return fetch("/api/studio/library/delete-unused", { method: "POST" }).then(parseOrThrow);
 }
 
 export function getHistory(): Promise<{ generations: { id: number; kind: string; prompt: string; resultJson: string; createdAt: string }[] }> {

@@ -599,7 +599,7 @@ campaignsRouter.post("/npcs/:id/generate-art", requireDmForNpc, npcAiLimit, asyn
     return;
   }
   try {
-    const npc = await generateNpcArt(req.npcRow!.id, parsed.data.instructions);
+    const npc = await generateNpcArt(req.npcRow!.id, parsed.data.instructions, req.authUserId);
     if (!npc) {
       res.status(404).json({ error: "Not found" });
       return;

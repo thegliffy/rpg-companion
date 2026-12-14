@@ -183,6 +183,13 @@
       "when": 1797260000000,
       "tag": "0025_ai_studio",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1797300000000,
+      "tag": "0026_image_library",
+      "breakpoints": true
     }
   ]
 }

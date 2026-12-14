@@ -245,10 +245,33 @@ export const studioImages = sqliteTable("studio_images", {
   generationId: integer("generation_id").references(() => studioGenerations.id),
   filename: text("filename").notNull(),
   prompt: text("prompt").notNull(),
+  negativePrompt: text("negative_prompt").notNull().default(""),
   seed: integer("seed"),
   style: text("style").notNull().default(""),
+  checkpoint: text("checkpoint").notNull().default(""),
+  workflow: text("workflow").notNull().default(""),
+  /** Which generator produced the file: character, npc, image, monster, or "" when recovered. */
+  feature: text("feature").notNull().default(""),
+  campaignId: integer("campaign_id"),
+  favorite: integer("favorite", { mode: "boolean" }).notNull().default(false),
+  tags: text("tags").notNull().default("[]"),
   createdAt: text("created_at").notNull().default(sql`(current_timestamp)`),
 });
+
+/** Which character, NPC, or custom monster currently shows this studio image. */
+export const studioImageUses = sqliteTable(
+  "studio_image_uses",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    imageId: integer("image_id")
+      .notNull()
+      .references(() => studioImages.id, { onDelete: "cascade" }),
+    entityType: text("entity_type", { enum: ["character", "npc", "monster"] }).notNull(),
+    entityId: integer("entity_id").notNull(),
+    createdAt: text("created_at").notNull().default(sql`(current_timestamp)`),
+  },
+  (table) => [uniqueIndex("studio_image_use_unique").on(table.imageId, table.entityType, table.entityId)],
+);
 
 export const appSettings = sqliteTable("app_settings", {
   key: text("key").primaryKey(),
