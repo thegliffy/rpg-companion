@@ -2,6 +2,16 @@
  * Traditional sheet rules supply the ink, panels, and print palette. These rules only
  * place the interactive pieces and keep a phone from inheriting the 900px single column. */
 
+.simplified-sheet .ts-portrait-col {
+  display: grid;
+  gap: 0.35rem;
+  justify-items: center;
+}
+
+.simplified-sheet .ts-studio-link {
+  font-size: 0.75rem;
+}
+
 .simplified-sheet.traditional-sheet {
   max-width: 1180px;
 }

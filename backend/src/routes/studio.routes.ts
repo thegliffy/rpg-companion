@@ -14,7 +14,7 @@ import { studioGenerations, studioImages } from "../db/schema.js";
 import { LlmError } from "../services/llm/client.js";
 import { ComfyCancelled, ComfyUnavailable, generateComfyImage } from "../services/comfy/client.js";
 import { comfyConnection } from "../services/comfy/runtime.js";
-import { getAiSecrets } from "../services/settings.service.js";
+import { campaignContentPolicy, getAiSecrets, setCampaignContentPolicy } from "../services/settings.service.js";
 import { listCampaignsForUser, listAllCampaigns, getMembership } from "../services/campaigns.service.js";
 import { isGlobalAdmin, findUserById } from "../services/users.service.js";
 import { createCharacter, getCharacter, setCharacterPortrait } from "../services/characters.service.js";
@@ -22,6 +22,7 @@ import { createNpc, getNpcRow, updateNpc } from "../services/npcs.service.js";
 import { savePortrait, portraitFilePath } from "../lib/portraits.js";
 import fs from "node:fs";
 import {
+  catalogFor,
   imageRequestFromDescription,
   listHistory,
   listImages,
@@ -52,10 +53,8 @@ function canRunNpcs(userId: number): boolean {
 }
 
 function dmCampaigns(userId: number) {
-  if (isGlobalAdmin(userId)) return listAllCampaigns().map((campaign) => ({ id: campaign.id, name: campaign.name }));
-  return listCampaignsForUser(userId)
-    .filter((campaign) => campaign.role === "dm")
-    .map((campaign) => ({ id: campaign.id, name: campaign.name }));
+  const rows = isGlobalAdmin(userId) ? listAllCampaigns() : listCampaignsForUser(userId).filter((campaign) => campaign.role === "dm");
+  return rows.map((campaign) => ({ id: campaign.id, name: campaign.name, contentPolicy: campaignContentPolicy(campaign.id) }));
 }
 
 studioRouter.get("/status", (req, res) => {
@@ -68,12 +67,27 @@ studioRouter.get("/status", (req, res) => {
   });
 });
 
+studioRouter.put("/campaigns/:id/content", async (req, res) => {
+  const campaignId = Number(req.params.id);
+  const membership = getMembership(campaignId, req.authUserId!);
+  if (!Number.isInteger(campaignId) || (membership?.role !== "dm" && !isGlobalAdmin(req.authUserId!))) {
+    res.status(403).json({ error: "Only a campaign DM can set the content sources." });
+    return;
+  }
+  const policy = req.body?.contentPolicy;
+  if (!["srd", "srd-and-homebrew", "homebrew", "homebrew-preferred"].includes(policy)) {
+    res.status(400).json({ error: "Unknown content policy." });
+    return;
+  }
+  res.json({ contentPolicy: await setCampaignContentPolicy(campaignId, policy) });
+});
+
 studioRouter.get("/history", (req, res) => {
   res.json({ generations: listHistory(req.authUserId!), images: listImages(req.authUserId!) });
 });
 
 studioRouter.post("/characters/review", async (req, res) => {
-  res.json({ audit: await reviewCharacter(req.body?.proposal ?? req.body) });
+  res.json({ audit: await reviewCharacter(req.body?.proposal ?? req.body, req.authUserId) });
 });
 
 studioRouter.post("/characters/stream", slow, async (req, res) => {
@@ -109,7 +123,7 @@ studioRouter.post("/characters/reroll", slow, async (req, res) => {
     return;
   }
   try {
-    const audit = await rerollSection({ proposal: req.body?.proposal, section, concept: req.body?.concept });
+    const audit = await rerollSection({ proposal: req.body?.proposal, section, concept: req.body?.concept, userId: req.authUserId });
     res.json({ audit });
   } catch (err) {
     sendLlmError(res, err);
@@ -117,7 +131,8 @@ studioRouter.post("/characters/reroll", slow, async (req, res) => {
 });
 
 studioRouter.post("/characters/commit", async (req, res) => {
-  const audit = auditCharacter(req.body?.proposal);
+  const policy = req.body?.proposal?.contentPolicy ?? "srd-and-homebrew";
+  const audit = auditCharacter(req.body?.proposal, catalogFor(req.authUserId!, policy));
   if (!audit.legal || !audit.sheet || !audit.proposal) {
     res.status(400).json({ error: "This character still breaks the rules.", audit });
     return;
@@ -126,6 +141,13 @@ studioRouter.post("/characters/commit", async (req, res) => {
   if (campaignId !== null && !getMembership(campaignId, req.authUserId!) && !isGlobalAdmin(req.authUserId!)) {
     res.status(403).json({ error: "You are not in that campaign." });
     return;
+  }
+  const { createCustomContent, approveCustomContent } = await import("../services/customContent.service.js");
+  const savedHomebrew = [];
+  for (const draft of audit.homebrewToSave) {
+    const created = await createCustomContent(req.authUserId!, draft.kind, "dnd5e", draft.name, draft.data);
+    if (isGlobalAdmin(req.authUserId!)) await approveCustomContent(created.id, req.authUserId!);
+    savedHomebrew.push({ id: created.id, name: draft.name, kind: draft.kind, status: isGlobalAdmin(req.authUserId!) ? "approved" : "pending" });
   }
   const character = await createCharacter(req.authUserId!, {
     campaignId,
@@ -145,7 +167,7 @@ studioRouter.post("/characters/commit", async (req, res) => {
       await setCharacterPortrait(character.id, filename);
     }
   }
-  res.status(201).json({ character: await getCharacter(character.id), audit });
+  res.status(201).json({ character: await getCharacter(character.id), audit, homebrew: savedHomebrew });
 });
 
 studioRouter.post("/npcs", slow, async (req, res) => {
@@ -159,9 +181,15 @@ studioRouter.post("/npcs", slow, async (req, res) => {
     return;
   }
   try {
-    const result = await proposeNpcs(
-      { prompt, count: Number(req.body?.count) || 1, statMode: req.body?.statMode, cr: req.body?.cr, monster: req.body?.monster },
-    );
+    const result = await proposeNpcs({
+      prompt,
+      count: Number(req.body?.count) || 1,
+      statMode: req.body?.statMode,
+      cr: req.body?.cr,
+      monster: req.body?.monster,
+      userId: req.authUserId,
+      contentPolicy: req.body?.contentPolicy,
+    });
     db.insert(studioGenerations)
       .values({
         userId: req.authUserId!,
@@ -175,6 +203,34 @@ studioRouter.post("/npcs", slow, async (req, res) => {
   } catch (err) {
     sendLlmError(res, err);
   }
+});
+
+studioRouter.post("/npcs/save-monster", async (req, res) => {
+  const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
+  const block = req.body?.statBlock;
+  if (!name || !block || typeof block.hp !== "number" || typeof block.ac !== "number") {
+    res.status(400).json({ error: "A name and a stat block are required." });
+    return;
+  }
+  const { createCustomContent, approveCustomContent } = await import("../services/customContent.service.js");
+  const data = {
+    size: "Medium",
+    type: "humanoid",
+    alignment: "any",
+    cr: Number(block.cr) || 0,
+    ac: block.ac,
+    hp: block.hp,
+    str: block.abilities?.str ?? 10,
+    dex: block.abilities?.dex ?? 10,
+    con: block.abilities?.con ?? 10,
+    int: block.abilities?.int ?? 10,
+    wis: block.abilities?.wis ?? 10,
+    cha: block.abilities?.cha ?? 10,
+    actions: [{ name: "Attack", desc: String(block.actions ?? "") }],
+  };
+  const created = await createCustomContent(req.authUserId!, "monster", "dnd5e", name, data);
+  if (isGlobalAdmin(req.authUserId!)) await approveCustomContent(created.id, req.authUserId!);
+  res.status(201).json({ id: created.id, status: isGlobalAdmin(req.authUserId!) ? "approved" : "pending" });
 });
 
 studioRouter.post("/npcs/save", async (req, res) => {

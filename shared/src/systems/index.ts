@@ -66,3 +66,4 @@ export * from "./comfy-workflow.js";
 export * from "./studio-image.js";
 export * from "./studio-npc.js";
 export * from "./studio-character.js";
+export * from "./studio-library.js";

@@ -703,7 +703,10 @@ function Header({ play, ac }: { play: Dnd5eSimplifiedPlay; ac: number }) {
   return (
     <header className="ts-panel ts-header">
       <div className="ts-header-top">
+      <div className="ts-portrait-col">
       <CharacterPortrait characterId={character.id} canEdit={!readOnly} size={96} onSaved={play.onSaved} />
+      <a className="btn ts-studio-link" href="#/studio">AI Studio</a>
+      </div>
       <div className="ts-header-id">
         <div className="ts-header-title">
           <div>

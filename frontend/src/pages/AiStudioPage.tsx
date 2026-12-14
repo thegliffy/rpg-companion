@@ -64,6 +64,7 @@ function CharacterTab({ llm, comfy, onOpen }: { llm: boolean; comfy: boolean; on
   const [classPreference, setClassPreference] = useState("");
   const [racePreference, setRacePreference] = useState("");
   const [partyRole, setPartyRole] = useState("");
+  const [contentPolicy, setContentPolicy] = useState("srd-and-homebrew");
   const [stream, setStream] = useState("");
   const [audit, setAudit] = useState<CharacterAudit | null>(null);
   const [busy, setBusy] = useState(false);
@@ -81,7 +82,7 @@ function CharacterTab({ llm, comfy, onOpen }: { llm: boolean; comfy: boolean; on
     setAudit(null);
     try {
       const next = await studioApi.streamCharacter(
-        { concept, level, statMethod, classPreference, racePreference, partyRole },
+        { concept, level, statMethod, classPreference, racePreference, partyRole, contentPolicy },
         { signal: ctrl.signal, onToken: (token) => setStream((prev) => prev + token) },
       );
       setAudit(next);
@@ -115,6 +116,14 @@ function CharacterTab({ llm, comfy, onOpen }: { llm: boolean; comfy: boolean; on
         <label>Class<input value={classPreference} onChange={(e) => setClassPreference(e.target.value)} placeholder="optional" /></label>
         <label>Species<input value={racePreference} onChange={(e) => setRacePreference(e.target.value)} placeholder="optional" /></label>
         <label>Role<input value={partyRole} onChange={(e) => setPartyRole(e.target.value)} placeholder="optional" /></label>
+        <label>Sources
+          <select value={contentPolicy} onChange={(e) => setContentPolicy(e.target.value)}>
+            <option value="srd-and-homebrew">SRD + my homebrew</option>
+            <option value="homebrew-preferred">Homebrew preferred</option>
+            <option value="homebrew">Homebrew only</option>
+            <option value="srd">SRD only</option>
+          </select>
+        </label>
       </div>
       <p>
         <button type="button" className="btn btn--primary" disabled={!llm || busy || concept.trim().length < 3} onClick={generate}>
@@ -213,6 +222,32 @@ function Review({
           <li key={index} className={item.severity === "error" ? "studio__error" : "studio__hint"}>{item.message}</li>
         ))}
       </ul>
+      {audit.citations.map((cite) => (
+        <p key={cite.label}><a href={cite.bookSource.url}>View {cite.label} in {cite.bookSource.bookTitle}</a></p>
+      ))}
+      {proposal.homebrew.length > 0 && (
+        <div>
+          <h3>Homebrew to save with the character</h3>
+          {proposal.homebrew.map((draft, index) => (
+            <label key={`${draft.kind}-${draft.name}`}>
+              {draft.kind}: {draft.name}
+              <textarea
+                rows={4}
+                value={JSON.stringify(draft.data, null, 2)}
+                onChange={(event) => {
+                  try {
+                    const data = JSON.parse(event.target.value) as Record<string, unknown>;
+                    const homebrew = proposal.homebrew.map((item, itemIndex) => (itemIndex === index ? { ...item, data } : item));
+                    void check({ ...proposal, homebrew });
+                  } catch {
+                    setError("That homebrew JSON is not valid yet.");
+                  }
+                }}
+              />
+            </label>
+          ))}
+        </div>
+      )}
       <div className="studio__row">
         <label>Name<input value={proposal.name} onChange={(e) => check({ ...proposal, name: e.target.value })} /></label>
         <label>Species<input value={proposal.race} onChange={(e) => check({ ...proposal, race: e.target.value })} /></label>
@@ -301,7 +336,7 @@ function ImageStrip({ subject, onPick, picked }: { subject: string; onPick: (id:
   );
 }
 
-function NpcTab({ enabled, llm, campaigns }: { enabled: boolean; llm: boolean; campaigns: { id: number; name: string }[] }) {
+function NpcTab({ enabled, llm, campaigns }: { enabled: boolean; llm: boolean; campaigns: { id: number; name: string; contentPolicy: string }[] }) {
   const [prompt, setPrompt] = useState("5 tavern patrons");
   const [count, setCount] = useState(5);
   const [statMode, setStatMode] = useState<"none" | "srd" | "custom">("srd");
@@ -310,6 +345,7 @@ function NpcTab({ enabled, llm, campaigns }: { enabled: boolean; llm: boolean; c
   const [drafts, setDrafts] = useState<NpcDraft[]>([]);
   const [issues, setIssues] = useState<string[]>([]);
   const [campaignId, setCampaignId] = useState<number | "">("");
+  const [contentPolicy, setContentPolicy] = useState("srd-and-homebrew");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
@@ -319,7 +355,7 @@ function NpcTab({ enabled, llm, campaigns }: { enabled: boolean; llm: boolean; c
     setError(null);
     setSaved(null);
     try {
-      const result = await studioApi.proposeNpcs({ prompt, count, statMode, cr, monster });
+      const result = await studioApi.proposeNpcs({ prompt, count, statMode, cr, monster, contentPolicy });
       setDrafts(result.drafts);
       setIssues(result.issues);
     } catch (err) {
@@ -360,6 +396,26 @@ function NpcTab({ enabled, llm, campaigns }: { enabled: boolean; llm: boolean; c
         </label>
         {statMode === "srd" && <label>Monster<input value={monster} onChange={(e) => setMonster(e.target.value)} /></label>}
         {statMode === "custom" && <label>CR<input value={cr} onChange={(e) => setCr(e.target.value)} /></label>}
+        <label>Sources
+          <select
+            value={contentPolicy}
+            onChange={(e) => {
+              setContentPolicy(e.target.value);
+              if (campaignId !== "") {
+                void fetch(`/api/studio/campaigns/${campaignId}/content`, {
+                  method: "PUT",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ contentPolicy: e.target.value }),
+                });
+              }
+            }}
+          >
+            <option value="srd-and-homebrew">SRD + my homebrew</option>
+            <option value="homebrew-preferred">Homebrew preferred</option>
+            <option value="homebrew">Homebrew only</option>
+            <option value="srd">SRD only</option>
+          </select>
+        </label>
       </div>
       <button type="button" className="btn btn--primary" disabled={!llm || busy} onClick={generate}>{busy ? "Writing…" : "Generate"}</button>
       {error && <p className="studio__error">{error}</p>}
@@ -376,14 +432,40 @@ function NpcTab({ enabled, llm, campaigns }: { enabled: boolean; llm: boolean; c
             <p><strong>Secret.</strong> {draft.secret}</p>
             <p><strong>Hook.</strong> {draft.hooks}</p>
             {draft.statBlock && (
-              <p>CR {draft.statBlock.cr} · AC {draft.statBlock.ac} · HP {draft.statBlock.hp} · {draft.statBlock.monsterName || draft.statBlock.source}</p>
+              <p>
+                CR {draft.statBlock.cr} · AC {draft.statBlock.ac} · HP {draft.statBlock.hp} · {draft.statBlock.monsterName || draft.statBlock.source}
+                {draft.statBlock.origin === "custom" ? " · homebrew" : ""}
+                {draft.statBlock.bookSource && (
+                  <> · <a href={draft.statBlock.bookSource.url}>View in book</a></>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    void fetch("/api/studio/npcs/save-monster", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ name: draft.statBlock?.monsterName || draft.name, statBlock: draft.statBlock }),
+                    });
+                  }}
+                >
+                  Save stat block
+                </button>
+              </p>
             )}
           </article>
         ))}
       </div>
       {drafts.length > 0 && (
         <p>
-          <select value={campaignId} onChange={(e) => setCampaignId(e.target.value ? Number(e.target.value) : "")}>
+          <select
+            value={campaignId}
+            onChange={(e) => {
+              const next = e.target.value ? Number(e.target.value) : "";
+              setCampaignId(next);
+              const chosen = campaigns.find((campaign) => campaign.id === next);
+              if (chosen?.contentPolicy) setContentPolicy(chosen.contentPolicy);
+            }}
+          >
             <option value="">Save to campaign…</option>
             {campaigns.map((campaign) => <option key={campaign.id} value={campaign.id}>{campaign.name}</option>)}
           </select>{" "}

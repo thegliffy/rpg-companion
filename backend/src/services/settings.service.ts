@@ -1,7 +1,7 @@
 import { db } from "../db/client.js";
 import { appSettings } from "../db/schema.js";
-import type { AiSettingsInput, AiSettingsPublic } from "shared";
-import { toPublicAiSettings } from "shared";
+import type { AiSettingsInput, AiSettingsPublic, ContentPolicy } from "shared";
+import { CONTENT_POLICIES, toPublicAiSettings } from "shared";
 
 // Admin-configurable settings, stored in the app_settings key/value table. Env vars are the
 // fallback when a key has never been saved, so a fresh deploy behaves exactly as before.
@@ -140,6 +140,17 @@ export async function setAiSettings(partial: AiSettingsInput): Promise<AiSetting
   else if (partial.comfyBasicPassword !== undefined && partial.comfyBasicPassword !== "") await upsert(COMFY_BASIC_PASSWORD, partial.comfyBasicPassword);
   if (partial.comfyExtraHeaders !== undefined) await upsert(COMFY_HEADERS, JSON.stringify(sanitizeHeaders(partial.comfyExtraHeaders)));
   return getPublicAiSettings();
+}
+
+export function campaignContentPolicy(campaignId: number): ContentPolicy {
+  const key = `studio_content_campaign_${campaignId}`;
+  const value = readRows().get(key);
+  return (CONTENT_POLICIES as readonly string[]).includes(value ?? "") ? (value as ContentPolicy) : "srd-and-homebrew";
+}
+
+export async function setCampaignContentPolicy(campaignId: number, policy: ContentPolicy) {
+  await upsert(`studio_content_campaign_${campaignId}`, policy);
+  return campaignContentPolicy(campaignId);
 }
 
 function sanitizeHeaders(headers: Record<string, string>): Record<string, string> {

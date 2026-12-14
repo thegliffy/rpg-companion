@@ -12,7 +12,7 @@ export interface StudioStatus {
   llm: boolean;
   comfy: boolean;
   npcs: boolean;
-  campaigns: { id: number; name: string }[];
+  campaigns: { id: number; name: string; contentPolicy: string }[];
 }
 
 export function getStudioStatus(): Promise<StudioStatus> {
@@ -66,6 +66,7 @@ export function proposeNpcs(body: {
   statMode: "none" | "srd" | "custom";
   cr?: string;
   monster?: string;
+  contentPolicy?: string;
 }): Promise<{ drafts: NpcDraft[]; issues: string[] }> {
   return fetch("/api/studio/npcs", {
     method: "POST",

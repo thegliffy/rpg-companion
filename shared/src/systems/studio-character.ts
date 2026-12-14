@@ -34,6 +34,19 @@ import { SRD_RACES, type SrdRace } from "./srd-races.js";
 import { SRD_SPELLS, type SrdSpell } from "./srd-spells.js";
 import { SRD_SUBCLASSES, type SrdSubclass } from "./srd-subclasses.js";
 import { SRD_SUBRACES, type SrdSubrace } from "./srd-subraces.js";
+import {
+  allowsCustom,
+  catalogPrompt,
+  draftFor,
+  emptyCatalog,
+  findEntry,
+  validateHomebrewDraft,
+  type ContentPolicy,
+  type StudioCatalog,
+  type StudioHomebrewDraft,
+} from "./studio-library.js";
+import type { BookSource } from "./book-source.js";
+import { customBackgroundDataSchema, customClassDataSchema, customItemDataSchema, customRaceDataSchema, customSpellDataSchema } from "./custom-content.js";
 
 // Turns a model proposal into a 5e sheet. Spell slots, proficiency counts, point-buy,
 // and multiclass prerequisites are decided here. The model only suggests names and scores.
@@ -97,6 +110,19 @@ export const characterProposalSchema = z.object({
   backstory: z.string().trim().max(8000).default(""),
   appearance: z.string().trim().max(2000).default(""),
   partyRole: z.string().trim().max(60).default(""),
+  contentPolicy: z.enum(["srd", "srd-and-homebrew", "homebrew", "homebrew-preferred"]).default("srd-and-homebrew"),
+  homebrew: z
+    .array(
+      z.object({
+        kind: z.enum(["race", "subrace", "class", "subclass", "background", "feat", "spell", "item", "monster"]),
+        name: z.string().trim().min(1).max(60),
+        parent: z.string().trim().max(60).default(""),
+        summary: z.string().trim().max(500).default(""),
+        data: z.record(z.string(), z.unknown()).default({}),
+      }),
+    )
+    .max(12)
+    .default([]),
 });
 
 export type CharacterProposal = z.infer<typeof characterProposalSchema>;
@@ -107,6 +133,11 @@ export interface StudioIssue {
   message: string;
 }
 
+export interface ContentCitation {
+  label: string;
+  bookSource: BookSource;
+}
+
 export interface CharacterAudit {
   proposal: CharacterProposal | null;
   sheet: Dnd5eSheetData | null;
@@ -115,6 +146,9 @@ export interface CharacterAudit {
   appearance: string;
   issues: StudioIssue[];
   legal: boolean;
+  citations: ContentCitation[];
+  /** Homebrew drafts that passed their custom-content schema and should be saved with the character. */
+  homebrewToSave: StudioHomebrewDraft[];
 }
 
 export const characterConceptSchema = z.object({
@@ -124,6 +158,7 @@ export const characterConceptSchema = z.object({
   racePreference: z.string().trim().max(60).optional(),
   statMethod: z.enum(STAT_METHODS).default("point-buy"),
   partyRole: z.string().trim().max(60).optional(),
+  contentPolicy: z.enum(["srd", "srd-and-homebrew", "homebrew", "homebrew-preferred"]).optional(),
 });
 export type CharacterConcept = z.infer<typeof characterConceptSchema>;
 
@@ -220,6 +255,21 @@ function thirdCasterCounts(level: number): { cantrips: number; known: number } {
   return { cantrips: current.cantrips, known: current.known };
 }
 
+function customSpellShape(name: string, data: unknown): SrdSpell | undefined {
+  const parsed = customSpellDataSchema.safeParse(data);
+  if (!parsed.success) return undefined;
+  return {
+    id: `custom-${name}`,
+    name,
+    level: parsed.data.level,
+    school: parsed.data.school,
+    castingTime: parsed.data.castingTime,
+    range: parsed.data.range,
+    duration: parsed.data.duration,
+    classes: parsed.data.classes.length ? parsed.data.classes : ["wizard", "sorcerer", "cleric", "druid", "bard", "warlock", "paladin", "ranger"],
+  };
+}
+
 function findSpell(name: string): SrdSpell | undefined {
   const key = name.trim().toLowerCase();
   return SRD_SPELLS.find((spell) => spell.id === key || spell.name.toLowerCase() === key);
@@ -308,15 +358,158 @@ export function loosenProposal(raw: unknown): unknown {
   return record;
 }
 
+interface ResolvedSpecies {
+  name: string;
+  id: string;
+  speed: number;
+  abilityBonuses: Partial<Record<Dnd5eAbility, number>>;
+  languages: string[];
+  traits: string[];
+  extraCritDice?: number;
+  srd?: SrdRace;
+}
+
+function syntheticRace(resolved: ResolvedSpecies): SrdRace {
+  return {
+    id: resolved.id,
+    name: resolved.name,
+    speed: resolved.speed,
+    size: "Medium",
+    abilityBonuses: resolved.abilityBonuses,
+    languages: resolved.languages,
+    traits: resolved.traits,
+    extraCritDice: resolved.extraCritDice,
+  };
+}
+
+function resolveSpecies(
+  proposal: CharacterProposal,
+  library: StudioCatalog,
+  issues: StudioIssue[],
+  citations: ContentCitation[],
+  homebrewToSave: StudioHomebrewDraft[],
+): ResolvedSpecies | undefined {
+  const srd = findRace(proposal.race);
+  const listed = findEntry(library.races, proposal.race);
+  if (srd && (!listed || listed.origin === "srd" || !allowsCustom(library.policy))) {
+    return { name: srd.name, id: srd.id, speed: srd.speed, abilityBonuses: srd.abilityBonuses, languages: [...srd.languages], traits: [...srd.traits], extraCritDice: srd.extraCritDice, srd };
+  }
+  if (listed && listed.origin === "custom") {
+    const parsed = customRaceDataSchema.safeParse(listed.data);
+    if (!parsed.success) {
+      issues.push(issue("race", "error", `${listed.name} is stored custom content but its data does not match the race schema.`));
+      return undefined;
+    }
+    issues.push(issue("race", "warning", `${listed.name} is homebrew; using its declared bonuses, not SRD rules.`));
+    if (listed.bookSource) citations.push({ label: listed.name, bookSource: listed.bookSource });
+    const darkvision = parsed.data.traits.some((trait) => (trait.darkvisionFeet ?? 0) > 0);
+    return {
+      name: listed.name,
+      id: `custom-${listed.contentId ?? listed.name}`,
+      speed: parsed.data.speed,
+      abilityBonuses: parsed.data.abilityBonuses,
+      languages: parsed.data.languages,
+      traits: [...parsed.data.traits.map((trait) => trait.name), ...(darkvision ? ["Darkvision"] : [])],
+      extraCritDice: parsed.data.traits.reduce((max, trait) => Math.max(max, trait.extraCritDice ?? 0), 0) || undefined,
+    };
+  }
+  const drafted = draftFor(proposal.homebrew, "race", proposal.race);
+  if (drafted && allowsCustom(library.policy)) {
+    const checked = validateHomebrewDraft(drafted);
+    if ("error" in checked) {
+      issues.push(issue("race", "error", `Homebrew species ${drafted.name} failed its schema: ${checked.error}`));
+      return undefined;
+    }
+    drafted.data = checked.data;
+    homebrewToSave.push(drafted);
+    const parsed = customRaceDataSchema.parse(checked.data);
+    issues.push(issue("race", "warning", `${drafted.name} is homebrew; not SRD-validated.`));
+    return {
+      name: drafted.name,
+      id: `draft-${drafted.name}`,
+      speed: parsed.speed,
+      abilityBonuses: parsed.abilityBonuses,
+      languages: parsed.languages,
+      traits: parsed.traits.map((trait) => trait.name),
+    };
+  }
+  if (!allowsCustom(library.policy)) {
+    issues.push(issue("race", "error", `"${proposal.race}" is not an SRD species. Use one of: ${SRD_RACES.map((item) => item.name).join(", ")}.`));
+    return undefined;
+  }
+  issues.push(issue("race", "warning", `${proposal.race} is homebrew; not SRD-validated. No ability bonuses were invented.`));
+  return { name: proposal.race, id: "unlisted", speed: 30, abilityBonuses: {}, languages: ["Common"], traits: [] };
+}
+
+function resolveBackground(
+  proposal: CharacterProposal,
+  library: StudioCatalog,
+  issues: StudioIssue[],
+  citations: ContentCitation[],
+  homebrewToSave: StudioHomebrewDraft[],
+): string[] {
+  const srd = SRD_BACKGROUNDS.find(
+    (item) => item.id === proposal.background.trim().toLowerCase() || item.name.toLowerCase() === proposal.background.trim().toLowerCase(),
+  );
+  const listed = findEntry(library.backgrounds, proposal.background);
+  if (srd && (!listed || listed.origin === "srd")) {
+    proposal.background = srd.name;
+    return [...srd.skillProficiencies];
+  }
+  if (listed && listed.origin === "custom") {
+    const parsed = customBackgroundDataSchema.safeParse(listed.data);
+    if (!parsed.success) {
+      issues.push(issue("skills", "error", `${listed.name} is stored custom content but its background data is invalid.`));
+      return [];
+    }
+    proposal.background = listed.name;
+    issues.push(issue("skills", "warning", `${listed.name} is homebrew; using its declared skill and tool proficiencies.`));
+    if (listed.bookSource) citations.push({ label: listed.name, bookSource: listed.bookSource });
+    return parsed.data.skills.fixed.map(skillIdOf).filter((id): id is string => id !== null);
+  }
+  const drafted = draftFor(proposal.homebrew, "background", proposal.background);
+  if (drafted && allowsCustom(library.policy)) {
+    const checked = validateHomebrewDraft(drafted);
+    if ("error" in checked) {
+      issues.push(issue("skills", "error", `Homebrew background ${drafted.name} failed its schema: ${checked.error}`));
+      return [];
+    }
+    drafted.data = checked.data;
+    homebrewToSave.push(drafted);
+    const parsed = customBackgroundDataSchema.parse(checked.data);
+    issues.push(issue("skills", "warning", `${drafted.name} is homebrew; not SRD-validated.`));
+    return parsed.skills.fixed.map(skillIdOf).filter((id): id is string => id !== null);
+  }
+  const chosen = proposal.backgroundSkills.map(skillIdOf).filter((id): id is string => id !== null);
+  if (!allowsCustom(library.policy)) {
+    if (chosen.length !== 2) {
+      issues.push(issue("skills", "error", `"${proposal.background}" is not in the SRD. A custom background needs exactly two skills in backgroundSkills.`));
+    }
+    return chosen;
+  }
+  issues.push(issue("skills", "warning", `${proposal.background} is homebrew; not SRD-validated.`));
+  return chosen;
+}
+
 function emptyAbilities(): Record<Dnd5eAbility, number> {
   return { str: 8, dex: 8, con: 8, int: 8, wis: 8, cha: 8 };
 }
 
-export function auditCharacter(input: unknown): CharacterAudit {
+export function auditCharacter(input: unknown, library: StudioCatalog = emptyCatalog("srd")): CharacterAudit {
   const parsed = characterProposalSchema.safeParse(loosenProposal(input));
   if (!parsed.success) {
     const message = parsed.error.issues.map((item) => `${item.path.join(".") || "proposal"}: ${item.message}`).join("; ");
-    return { proposal: null, sheet: null, hpMax: null, backstory: "", appearance: "", issues: [issue("schema", "error", message)], legal: false };
+    return {
+      proposal: null,
+      sheet: null,
+      hpMax: null,
+      backstory: "",
+      appearance: "",
+      issues: [issue("schema", "error", message)],
+      legal: false,
+      citations: [],
+      homebrewToSave: [],
+    };
   }
   const proposal: CharacterProposal = {
     ...parsed.data,
@@ -326,8 +519,12 @@ export function auditCharacter(input: unknown): CharacterAudit {
     equipment: [...parsed.data.equipment],
     flexibleAbilities: [...parsed.data.flexibleAbilities],
     backgroundSkills: [...parsed.data.backgroundSkills],
+    homebrew: parsed.data.homebrew.map((draft) => ({ ...draft, data: { ...draft.data } })),
   };
   const issues: StudioIssue[] = [];
+  const citations: ContentCitation[] = [];
+  const homebrewToSave: StudioHomebrewDraft[] = [];
+  const policy: ContentPolicy = library.policy;
 
   const totalLevel = proposal.classes.reduce((sum, entry) => sum + entry.level, 0);
   if (totalLevel !== proposal.level) {
@@ -335,12 +532,9 @@ export function auditCharacter(input: unknown): CharacterAudit {
   }
   if (totalLevel > 20) issues.push(issue("class", "error", "Class levels add up to more than 20."));
 
-  const race = findRace(proposal.race);
-  if (!race) {
-    issues.push(issue("race", "error", `"${proposal.race}" is not an SRD species. Use one of: ${SRD_RACES.map((item) => item.name).join(", ")}.`));
-  } else {
-    proposal.race = race.name;
-  }
+  const resolvedRace = resolveSpecies(proposal, library, issues, citations, homebrewToSave);
+  const race = resolvedRace?.srd ?? (resolvedRace ? syntheticRace(resolvedRace) : undefined);
+  if (race) proposal.race = race.name;
 
   let subrace: SrdSubrace | undefined;
   if (race) {
@@ -360,43 +554,64 @@ export function auditCharacter(input: unknown): CharacterAudit {
 
   const classes: ClassLevel[] = [];
   for (const entry of proposal.classes) {
-    const name = canonicalClass(entry.name);
-    if (!name) {
-      issues.push(issue("class", "error", `"${entry.name}" is not an SRD class.`));
-      continue;
-    }
-    entry.name = name;
-    const unlock = subclassUnlock(name);
-    if (entry.level >= unlock) {
-      const srd = findSubclass(name, entry.subclass);
-      if (srd) entry.subclass = srd.name;
-      else if (isThirdCasterSubclass(name, entry.subclass)) {
-        entry.subclass = normalizeClassId(name) === "fighter" ? "Eldritch Knight" : "Arcane Trickster";
-      } else {
-        const choices = SRD_SUBCLASSES.filter((sub) => sub.parentClass.toLowerCase() === name.toLowerCase()).map((sub) => sub.name);
-        const extra = normalizeClassId(name) === "fighter" ? ", Eldritch Knight" : normalizeClassId(name) === "rogue" ? ", Arcane Trickster" : "";
-        issues.push(issue("class", "error", `${name} ${entry.level} needs a subclass (${choices.join(", ")}${extra}).`));
+    const customClass = findEntry(library.classes, entry.name);
+    const name = canonicalClass(entry.name) ?? (customClass ? customClass.name : null);
+    const drafted = draftFor(proposal.homebrew, "class", entry.name);
+    if (!name && drafted && allowsCustom(policy)) {
+      const checked = validateHomebrewDraft(drafted);
+      if ("error" in checked) {
+        issues.push(issue("class", "error", `Homebrew class ${drafted.name} failed its schema: ${checked.error}`));
+        continue;
       }
-    } else if (entry.subclass) {
-      issues.push(issue("class", "warning", `${name} does not choose a subclass until level ${unlock}; "${entry.subclass}" was cleared.`));
+      drafted.data = checked.data;
+      homebrewToSave.push(drafted);
+      issues.push(issue("class", "warning", `${drafted.name} is homebrew; not SRD-validated.`));
+      entry.name = drafted.name;
+    } else if (!name) {
+      issues.push(issue("class", "error", allowsCustom(policy) ? `"${entry.name}" is not a known class. Add it under homebrew with a hit die.` : `"${entry.name}" is not an SRD class.`));
+      continue;
+    } else {
+      entry.name = name;
+      if (customClass && customClass.origin === "custom") {
+        issues.push(issue("class", "warning", `${customClass.name} is homebrew; using its declared class table.`));
+        if (customClass.bookSource) citations.push({ label: customClass.name, bookSource: customClass.bookSource });
+      }
+    }
+    const unlock = subclassUnlock(entry.name);
+    if (entry.level >= unlock || (entry.subclass && allowsCustom(policy))) {
+      const listed = findEntry(library.subclasses, entry.subclass);
+      const srd = findSubclass(entry.name, entry.subclass);
+      const subDraft = draftFor(proposal.homebrew, "subclass", entry.subclass);
+      if (srd && (!listed || listed.origin === "srd")) entry.subclass = srd.name;
+      else if (listed) {
+        entry.subclass = listed.name;
+        issues.push(issue("class", "warning", `${listed.name} is homebrew; not SRD-validated.`));
+        if (listed.bookSource) citations.push({ label: listed.name, bookSource: listed.bookSource });
+      } else if (subDraft && allowsCustom(policy)) {
+        const checked = validateHomebrewDraft({ ...subDraft, data: { parentClass: entry.name, ...subDraft.data } });
+        if ("error" in checked) issues.push(issue("class", "error", `Homebrew subclass ${subDraft.name} failed its schema: ${checked.error}`));
+        else {
+          subDraft.data = checked.data;
+          homebrewToSave.push(subDraft);
+          issues.push(issue("class", "warning", `${subDraft.name} is homebrew; not SRD-validated.`));
+        }
+      } else if (isThirdCasterSubclass(entry.name, entry.subclass)) {
+        entry.subclass = normalizeClassId(entry.name) === "fighter" ? "Eldritch Knight" : "Arcane Trickster";
+      } else if (entry.level >= unlock && !allowsCustom(policy)) {
+        const choices = SRD_SUBCLASSES.filter((sub) => sub.parentClass.toLowerCase() === entry.name.toLowerCase()).map((sub) => sub.name);
+        const extra = normalizeClassId(entry.name) === "fighter" ? ", Eldritch Knight" : normalizeClassId(entry.name) === "rogue" ? ", Arcane Trickster" : "";
+        issues.push(issue("class", "error", `${entry.name} ${entry.level} needs a subclass (${choices.join(", ")}${extra}).`));
+      } else if (entry.subclass && allowsCustom(policy)) {
+        issues.push(issue("class", "warning", `${entry.subclass} is homebrew; not SRD-validated. Add mechanics on the review screen.`));
+      }
+    } else if (entry.subclass && !allowsCustom(policy)) {
+      issues.push(issue("class", "warning", `${entry.name} does not choose a subclass until level ${unlock}; "${entry.subclass}" was cleared.`));
       entry.subclass = "";
     }
     classes.push({ name: entry.name, subclass: entry.subclass, level: entry.level });
   }
 
-  const background = SRD_BACKGROUNDS.find(
-    (item) => item.id === proposal.background.trim().toLowerCase() || item.name.toLowerCase() === proposal.background.trim().toLowerCase(),
-  );
-  let backgroundSkillIds: string[] = [];
-  if (background) {
-    proposal.background = background.name;
-    backgroundSkillIds = [...background.skillProficiencies];
-  } else {
-    backgroundSkillIds = proposal.backgroundSkills.map(skillIdOf).filter((id): id is string => id !== null);
-    if (backgroundSkillIds.length !== 2) {
-      issues.push(issue("skills", "error", `"${proposal.background}" is not in the SRD. A custom background needs exactly two skills in backgroundSkills.`));
-    }
-  }
+  const backgroundSkillIds = resolveBackground(proposal, library, issues, citations, homebrewToSave);
 
   const scores = resolveAbilities(proposal, race, subrace, issues);
   const alignment = (DND5E_ALIGNMENTS as readonly string[]).find((item) => item.toLowerCase() === proposal.alignment.toLowerCase());
@@ -409,12 +624,28 @@ export function auditCharacter(input: unknown): CharacterAudit {
   const skills = resolveSkills(proposal, race, classes, backgroundSkillIds, issues);
   proposal.skills = skills;
 
-  const spellPick = resolveSpells(proposal, classes, scores, issues);
+  const spellPick = resolveSpells(proposal, classes, scores, issues, library);
   proposal.spells = spellPick.kept.map((spell) => ({ name: spell.name, forClass: spell.forClass }));
   for (const name of proposal.equipment) {
-    if (!findSrdWeapon(name) && !findSrdArmor(name) && !findSrdGear(name)) {
-      issues.push(issue("equipment", "warning", `"${name}" is not SRD equipment; it was kept as a note.`));
+    const customItem = findEntry(library.items, name);
+    const itemDraft = draftFor(proposal.homebrew, "item", name);
+    if (findSrdWeapon(name) || findSrdArmor(name) || findSrdGear(name)) continue;
+    if (customItem) {
+      issues.push(issue("equipment", "warning", `${customItem.name} is homebrew; using its declared item stats.`));
+      if (customItem.bookSource) citations.push({ label: customItem.name, bookSource: customItem.bookSource });
+      continue;
     }
+    if (itemDraft && allowsCustom(policy)) {
+      const checked = validateHomebrewDraft(itemDraft);
+      if ("error" in checked) issues.push(issue("equipment", "error", `Homebrew item ${itemDraft.name} failed its schema: ${checked.error}`));
+      else {
+        itemDraft.data = checked.data;
+        homebrewToSave.push(itemDraft);
+        issues.push(issue("equipment", "warning", `${itemDraft.name} is homebrew; not SRD-validated.`));
+      }
+      continue;
+    }
+    issues.push(issue("equipment", "warning", allowsCustom(policy) ? `"${name}" is homebrew; not SRD-validated. It was kept as a note.` : `"${name}" is not SRD equipment; it was kept as a note.`));
   }
 
   if (race?.id === "dragonborn" && !DRAGON_DAMAGE[proposal.draconicAncestry.trim().toLowerCase()]) {
@@ -428,7 +659,7 @@ export function auditCharacter(input: unknown): CharacterAudit {
 
   let sheet: Dnd5eSheetData;
   try {
-    sheet = buildSheet(proposal, race, subrace, classes, skills, spellPick, scores);
+    sheet = buildSheet(proposal, race, subrace, classes, skills, spellPick, scores, library);
   } catch (err) {
     issues.push(issue("schema", "error", err instanceof Error ? err.message : "The sheet could not be built."));
     return finish(proposal, null, issues);
@@ -443,10 +674,17 @@ export function auditCharacter(input: unknown): CharacterAudit {
   }
 
   const hpMax = computeHpMax(sheet);
-  return finish(proposal, sheet, issues, hpMax);
+  return finish(proposal, sheet, issues, hpMax, citations, homebrewToSave);
 }
 
-function finish(proposal: CharacterProposal, sheet: Dnd5eSheetData | null, issues: StudioIssue[], hpMax: number | null = null): CharacterAudit {
+function finish(
+  proposal: CharacterProposal,
+  sheet: Dnd5eSheetData | null,
+  issues: StudioIssue[],
+  hpMax: number | null = null,
+  citations: ContentCitation[] = [],
+  homebrewToSave: StudioHomebrewDraft[] = [],
+): CharacterAudit {
   return {
     proposal,
     sheet,
@@ -455,6 +693,8 @@ function finish(proposal: CharacterProposal, sheet: Dnd5eSheetData | null, issue
     appearance: proposal.appearance,
     issues,
     legal: sheet !== null && issues.every((item) => item.severity !== "error"),
+    citations,
+    homebrewToSave,
   };
 }
 
@@ -587,15 +827,19 @@ function resolveSpells(
   classes: ClassLevel[],
   scores: Record<Dnd5eAbility, number>,
   issues: StudioIssue[],
+  library: StudioCatalog,
 ): { kept: KeptSpell[] } {
   const pool: { spell: SrdSpell; hint: string }[] = [];
   const seenSpell = new Set<string>();
   for (const entry of proposal.spells) {
-    const spell = findSpell(entry.name);
+    const custom = findEntry(library.spells, entry.name);
+    const drafted = draftFor(proposal.homebrew, "spell", entry.name);
+    const spell = findSpell(entry.name) ?? (custom?.origin === "custom" ? customSpellShape(custom.name, custom.data) : undefined) ?? (drafted ? customSpellShape(drafted.name, drafted.data) : undefined);
     if (!spell) {
-      issues.push(issue("spells", "warning", `"${entry.name}" is not an SRD spell and was dropped.`));
+      issues.push(issue("spells", "warning", allowsCustom(library.policy) ? `"${entry.name}" is homebrew; not SRD-validated, and it was dropped until it has a level and class list.` : `"${entry.name}" is not an SRD spell and was dropped.`));
       continue;
     }
+    if (!findSpell(entry.name)) issues.push(issue("spells", "warning", `${spell.name} is homebrew; not SRD-validated.`));
     if (seenSpell.has(spell.id)) continue;
     seenSpell.add(spell.id);
     pool.push({ spell, hint: entry.forClass ? normalizeClassId(entry.forClass) : "" });
@@ -694,6 +938,13 @@ function resolveSpells(
   return { kept };
 }
 
+function customClassHitDie(library: StudioCatalog, name: string): number | null {
+  const entry = findEntry(library.classes, name);
+  if (!entry) return null;
+  const parsed = customClassDataSchema.safeParse(entry.data);
+  return parsed.success ? parsed.data.hitDie : null;
+}
+
 function buildSheet(
   proposal: CharacterProposal,
   race: SrdRace,
@@ -702,6 +953,7 @@ function buildSheet(
   skills: string[],
   spellPick: { kept: KeptSpell[] },
   scores: Record<Dnd5eAbility, number>,
+  library: StudioCatalog,
 ): Dnd5eSheetData {
   const primary = classes[0];
   const prof = classProficiencies(primary.name);
@@ -732,7 +984,7 @@ function buildSheet(
   const history: number[] = [];
   let firstLevel = true;
   for (const entry of classes) {
-    const die = classHitDie(entry.name) ?? 8;
+    const die = classHitDie(entry.name) ?? customClassHitDie(library, entry.name) ?? 8;
     for (let level = 0; level < entry.level; level += 1) {
       history.push(firstLevel ? die : Math.floor(die / 2) + 1);
       firstLevel = false;
@@ -741,12 +993,12 @@ function buildSheet(
 
   const pools = new Map<number, number>();
   for (const entry of classes) {
-    const die = classHitDie(entry.name) ?? 8;
+    const die = classHitDie(entry.name) ?? customClassHitDie(library, entry.name) ?? 8;
     pools.set(die, (pools.get(die) ?? 0) + entry.level);
   }
   const hitDicePools = [...pools.entries()].map(([sides, total]) => ({ sides, total, available: total }));
   const single = classes.length === 1;
-  const die = classHitDie(primary.name) ?? 8;
+  const die = classHitDie(primary.name) ?? customClassHitDie(library, primary.name) ?? 8;
 
   const items = proposal.equipment.flatMap((name, index) => {
     const weapon = findSrdWeapon(name);
@@ -778,9 +1030,38 @@ function buildSheet(
     }
     const gear = findSrdGear(name);
     if (gear) return [{ id: `item-${index}`, name: gear.name, quantity: 1, weight: gear.weight, equipped: false, notes: "" }];
+    const custom = findEntry(library.items, name);
+    const drafted = draftFor(proposal.homebrew, "item", name);
+    const itemData = custom?.data ?? drafted?.data;
+    const parsedItem = customItemDataSchema.safeParse(itemData);
+    if (parsedItem.success && (custom || drafted)) {
+      const data = parsedItem.data;
+      return [
+        {
+          id: `item-${index}`,
+          name: custom?.name ?? drafted!.name,
+          quantity: 1,
+          weight: data.weight,
+          equipped: data.kind === "armor" || data.kind === "weapon",
+          notes: data.description.slice(0, 200),
+          armor:
+            data.kind === "armor"
+              ? {
+                  baseAC: data.baseAC,
+                  addDex: data.dexBonus,
+                  maxDex: data.maxDexBonus,
+                  category: data.armorCategory,
+                  stealthDisadvantage: data.stealthDisadvantage,
+                }
+              : undefined,
+        },
+      ];
+    }
     return [];
   });
-  const unknownGear = proposal.equipment.filter((name) => !findSrdWeapon(name) && !findSrdArmor(name) && !findSrdGear(name));
+  const unknownGear = proposal.equipment.filter(
+    (name) => !findSrdWeapon(name) && !findSrdArmor(name) && !findSrdGear(name) && !findEntry(library.items, name) && !draftFor(proposal.homebrew, "item", name),
+  );
 
   const attacks = items.flatMap((item) => {
     const weapon = findSrdWeapon(item.name);
@@ -887,7 +1168,7 @@ export function applySection(base: CharacterProposal, section: StudioSection, pa
   return parsed.data;
 }
 
-export function studioCatalogText(maxSpellLevel: number): string {
+export function studioCatalogText(maxSpellLevel: number, library?: StudioCatalog): string {
   const races = SRD_RACES.map((race) => {
     const subs = subracesFor(race).map((sub) => sub.name);
     return subs.length > 0 ? `${race.name} (${subs.join(", ")})` : race.name;
@@ -903,14 +1184,19 @@ export function studioCatalogText(maxSpellLevel: number): string {
   return [
     `Species: ${races}.`,
     `Classes and subclasses: ${classes}.`,
-    `SRD background: Acolyte (Insight, Religion). Any other background needs exactly two skill ids.`,
+    library && allowsCustom(library.policy)
+      ? "Backgrounds, species, subclasses, spells, and items may be SRD or listed custom content. Unlisted ideas go in homebrew[]."
+      : `SRD background: Acolyte (Insight, Religion). Any other background needs exactly two skill ids.`,
     `Skills: ${DND5E_SKILLS.map((skill) => skill.id).join(", ")}.`,
     `Point buy: scores 8–15, budget ${DND5E_POINT_BUY_BUDGET}, costs ${Object.entries(DND5E_POINT_BUY_COSTS)
       .map(([score, cost]) => `${score}=${cost}`)
       .join(" ")}. These are scores BEFORE racial bonuses.`,
     `Standard array before racial bonuses: ${DND5E_STANDARD_ARRAY.join(", ")}.`,
     `Spells you may name (SRD, up to level ${maxSpellLevel}): ${spells}.`,
-  ].join("\n");
+    library ? catalogPrompt(library) : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 export function proposalJsonShape(): string {
@@ -930,6 +1216,7 @@ export function proposalJsonShape(): string {
     skills: ["insight", "religion", "history", "medicine"],
     spells: [{ name: "Sacred Flame", forClass: "Cleric" }],
     equipment: ["Mace", "Scale Mail", "Shield"],
+    homebrew: [{ kind: "background", name: "Street Oracle", parent: "", summary: "Reads omens in alley chalk", data: { skills: { fixed: ["insight", "perception"] } } }],
     personalityTraits: "string",
     ideals: "string",
     bonds: "string",

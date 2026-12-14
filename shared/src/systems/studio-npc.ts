@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { bookSourceSchema } from "./book-source.js";
 import { DND5E_ABILITIES, abilityModifier, type Dnd5eAbility } from "./dnd5e.js";
 import { SRD_MONSTERS, type SrdMonster } from "./srd-monsters.js";
 
@@ -27,6 +28,8 @@ export const npcStatBlockSchema = z.object({
   speed: z.string().max(80),
   abilities: abilityScores,
   actions: z.string().max(2000),
+  origin: z.enum(["srd", "custom", "homebrew"]).optional(),
+  bookSource: bookSourceSchema.nullable().optional(),
 });
 
 export type NpcStatBlock = z.infer<typeof npcStatBlockSchema>;
@@ -125,6 +128,7 @@ export function buildCustomStatBlock(crInput: unknown): { block: NpcStatBlock | 
       speed: "30 ft.",
       abilities,
       actions: `Attack: +${row.attack} to hit. Hit: ${row.damage} damage. (DMG typical statistics for CR ${row.cr}.)`,
+    origin: "homebrew",
     },
     issues:
       row.cr === cr

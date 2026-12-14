@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { computeHpMax, effectiveAC, pointBuyTotal } from "./dnd5e.js";
 import { auditCharacter, applySection, type CharacterProposal } from "./studio-character.js";
+import { buildStudioCatalog, type ContentPolicy } from "./studio-library.js";
+import type { CustomContent } from "../types.js";
 
 function cleric(): CharacterProposal {
   return {
@@ -36,6 +38,8 @@ function cleric(): CharacterProposal {
     backstory: "He put down the axe when the last of his unit did not get back up.",
     appearance: "Grey beard, burn scar, dented holy symbol.",
     partyRole: "support",
+    contentPolicy: "srd-and-homebrew",
+    homebrew: [],
   };
 }
 
@@ -149,5 +153,110 @@ describe("auditCharacter", () => {
     assert.equal(next.backstory, "A shorter story.");
     assert.equal(next.classes[0].name, "Cleric");
     assert.equal(next.baseAbilities.wis, 15);
+  });
+});
+
+function content(partial: Partial<CustomContent> & Pick<CustomContent, "id" | "type" | "name" | "data">): CustomContent {
+  return {
+    system: "dnd5e",
+    createdByUserId: 1,
+    createdByUsername: "dm",
+    status: "approved",
+    approvedByUserId: 1,
+    approvedAt: "2026-01-01",
+    createdAt: "2026-01-01",
+    imageFilename: null,
+    bookSource: null,
+    ...partial,
+  };
+}
+
+describe("custom content in the studio", () => {
+  it("uses a custom species, background, and subclass instead of rejecting them", () => {
+    const catalog = buildStudioCatalog(
+      [
+        content({
+          id: 4,
+          type: "race",
+          name: "Ashborn",
+          bookSource: { bookId: "b1", bookTitle: "Ember Codex", page: 12, url: "https://grimoire.local/library/book/b1?page=12" },
+          data: { abilityBonuses: { cha: 2, con: 1 }, speed: 30, size: "Medium", languages: ["Common", "Ignan"], traits: [{ id: "t1", name: "Cinder Sight", darkvisionFeet: 60 }] },
+        }),
+        content({
+          id: 5,
+          type: "background",
+          name: "Lantern Bearer",
+          data: { skills: { fixed: ["religion", "perception"], choices: [] }, features: [{ id: "f1", name: "Kept Flame", description: "A lantern that never gutters." }] },
+        }),
+        content({
+          id: 6,
+          type: "subclass",
+          name: "Cinder Domain",
+          data: { parentClass: "Cleric", levels: [{ level: 1, features: ["Cinder Domain"] }], features: [], spells: [], resources: [] },
+        }),
+      ],
+      "srd-and-homebrew",
+    );
+    const draft = cleric();
+    draft.race = "Ashborn";
+    draft.subrace = "";
+    draft.background = "Lantern Bearer";
+    draft.classes = [{ name: "Cleric", subclass: "Cinder Domain", level: 1 }];
+    draft.skills = ["religion", "perception", "history", "medicine"];
+    const audit = auditCharacter(draft, catalog);
+    assert.equal(audit.legal, true, audit.issues.map((item) => item.message).join(" | "));
+    assert.equal(audit.sheet?.race, "Ashborn");
+    assert.equal(audit.sheet?.abilities.cha, 14);
+    assert.equal(audit.sheet?.subclass, "Cinder Domain");
+    assert.equal(audit.sheet?.background, "Lantern Bearer");
+    assert.equal(audit.citations[0]?.bookSource.bookTitle, "Ember Codex");
+    assert.ok(audit.issues.some((item) => item.severity === "warning" && item.message.includes("homebrew")));
+  });
+
+  it("accepts a freeform homebrew species whose mechanics are declared, and blocks a broken schema", () => {
+    const catalog = buildStudioCatalog([], "homebrew-preferred");
+    const draft = cleric();
+    draft.race = "Glassfolk";
+    draft.subrace = "";
+    draft.homebrew = [
+      {
+        kind: "race",
+        name: "Glassfolk",
+        parent: "",
+        summary: "Transparent skin, cathedral light",
+        data: { abilityBonuses: { int: 2 }, speed: 30, languages: ["Common"], traits: [] },
+      },
+    ];
+    const audit = auditCharacter(draft, catalog);
+    assert.equal(audit.legal, true, audit.issues.map((item) => item.message).join(" | "));
+    assert.equal(audit.homebrewToSave.length, 1);
+    assert.equal(audit.sheet?.abilities.int, 12);
+    assert.ok(audit.issues.some((item) => item.message.includes("not SRD-validated")));
+
+    draft.homebrew = [{ kind: "race", name: "Glassfolk", parent: "", summary: "", data: { speed: 9999 } }];
+    const broken = auditCharacter(draft, catalog);
+    assert.equal(broken.legal, false);
+    assert.ok(broken.issues.some((item) => item.severity === "error" && item.message.includes("schema")));
+  });
+
+  it("hides custom species when the source filter is SRD only", () => {
+    const items = [
+      content({
+        id: 9,
+        type: "race",
+        name: "Ashborn",
+        data: { abilityBonuses: { cha: 2 }, speed: 30, languages: ["Common"], traits: [] },
+      }),
+    ];
+    const open = buildStudioCatalog(items, "srd-and-homebrew" satisfies ContentPolicy);
+    const closed = buildStudioCatalog(items, "srd");
+    assert.equal(open.races.some((race) => race.name === "Ashborn"), true);
+    assert.equal(closed.races.some((race) => race.name === "Ashborn"), false);
+    const draft = cleric();
+    draft.race = "Ashborn";
+    draft.subrace = "";
+    const audit = auditCharacter(draft, closed);
+    assert.equal(audit.legal, false);
+    assert.ok(audit.issues.some((item) => item.message.includes("not an SRD species")));
   });
 });

@@ -240,6 +240,16 @@ model (Open WebUI or Ollama) and, separately, portraits with a self-hosted Comfy
 generation works with only the language model set. Image generation works with only ComfyUI
 set. Clear a base URL and save to turn that backend off.
 
+Each generation can use **SRD + my homebrew**, **Homebrew preferred**, **Homebrew only**, or
+**SRD only**. Homebrew means every custom-content row you can see: your own pending entries,
+approved homebrew, Grimoire imports, import packs, and book imports. A campaign DM can save
+that choice for the campaign. If a concept needs something that is not in the library yet,
+the model can propose a homebrew entry. Its mechanics are editable on the review screen, and
+creating the character also creates that custom-content row (pending, unless you are an admin).
+Core math still blocks a bad point buy or an illegal spell-slot count. A custom species or
+background is a warning, not a rejection. The Simplified sheet shows the portrait and an
+**AI Studio** link in the header.
+
 The language model settings (base URL, API key, optional HTTP basic auth, model list) are the
 same ones book search uses. When basic auth and an API key are both set, basic auth stays on
 `Authorization` and the key is sent as `X-LLM-Authorization`. ComfyUI uses that same header
