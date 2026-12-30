@@ -1,3 +1,4 @@
+import { CombatNumber, HealthMeter } from "../components/CombatStats";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   dnd5eSheetSchema,
@@ -396,7 +397,7 @@ export function ArenaPage({ onBack }: { onBack: () => void }) {
                 <p style={{ margin: "0.2rem 0" }}>
                   AC {c.ac} · Initiative {c.initiative} · HP{" "}
                   <strong style={{ color: c.hpCurrent === 0 ? "var(--danger)" : undefined }}>
-                    {c.hpCurrent} / {c.hpMax}
+                    <CombatNumber value={c.hpCurrent} /> / {c.hpMax}
                   </strong>{" "}
                   <button type="button" onClick={() => adjustHp(isA, -1)} disabled={phase === "finished"}>
                     -1
@@ -405,6 +406,8 @@ export function ArenaPage({ onBack }: { onBack: () => void }) {
                     +1
                   </button>
                 </p>
+
+                <HealthMeter current={c.hpCurrent} max={c.hpMax} />
 
                 {phase === "battle" && turnKey === c.key && (
                   <div>

@@ -1,3 +1,5 @@
+import { motion, useReducedMotion } from "motion/react";
+import { CopyLink } from "../CopyLink";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   RollMode,
@@ -308,7 +310,7 @@ export function Dnd5eSheet({
   const [asiChoiceA, setAsiChoiceA] = useState<Dnd5eAbility>("str");
   const [shareToken, setShareToken] = useState<string | null>(null);
   const [shareBusy, setShareBusy] = useState(false);
-  const [shareCopied, setShareCopied] = useState(false);
+  const reducedMotion = useReducedMotion();
   const [asiChoiceB, setAsiChoiceB] = useState<Dnd5eAbility>("con");
   const [restDiceCount, setRestDiceCount] = useState(1);
   const [restDieSides, setRestDieSides] = useState<number | null>(null);
@@ -1631,13 +1633,6 @@ export function Dnd5eSheet({
     return `${window.location.origin}/c/${token}`;
   }
 
-  function copyShareLink(token: string) {
-    navigator.clipboard.writeText(shareUrl(token)).then(() => {
-      setShareCopied(true);
-      setTimeout(() => setShareCopied(false), 1500);
-    });
-  }
-
   const playSheet = sheet.uiVariant !== "roll20";
   const conditionRoll = conditionSourceFromSheet(sheet);
   const speedAdjust = movementAdjustment(conditionRoll);
@@ -1904,10 +1899,8 @@ export function Dnd5eSheet({
       error,
       shareToken,
       shareBusy,
-      shareCopied,
       createShareLink: () => void createShareLink(),
       revokeShareLink: () => void revokeShareLink(),
-      copyShareLink,
       shareUrl,
     };
     const invocationIds = new Set(SRD_INVOCATIONS.filter((inv) => knownInvocationNames.has(inv.name)).map((inv) => inv.id));
@@ -2038,9 +2031,7 @@ export function Dnd5eSheet({
           {shareToken ? (
             <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
               <input readOnly value={shareUrl(shareToken)} style={{ flex: "1 1 300px" }} onFocus={(e) => e.target.select()} />
-              <button type="button" onClick={() => copyShareLink(shareToken)}>
-                {shareCopied ? "Copied!" : "Copy link"}
-              </button>
+              <CopyLink key={shareUrl(shareToken)} url={shareUrl(shareToken)} />
               <button type="button" onClick={revokeShareLink} disabled={shareBusy}>
                 Revoke
               </button>
@@ -2353,8 +2344,16 @@ export function Dnd5eSheet({
       </div>
       <nav className="view-nav">
         {sheetLayout.tabOrder.map((id) => (
-          <button key={id} type="button" className={view === id ? "is-selected" : ""} onClick={() => setView(id)}>
+          <button key={id} type="button" aria-current={view === id ? "page" : undefined} className={view === id ? "is-selected" : ""} onClick={() => setView(id)}>
             {VIEW_TAB_LABELS[id]}
+            {view === id && (
+              <motion.span
+                aria-hidden="true"
+                className="view-marker"
+                layoutId={reducedMotion ? undefined : "sheet-view"}
+                transition={{ type: "spring", stiffness: 520, damping: 42 }}
+              />
+            )}
           </button>
         ))}
         {!readOnly && (

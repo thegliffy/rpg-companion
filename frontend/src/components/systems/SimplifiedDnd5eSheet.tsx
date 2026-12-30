@@ -1,3 +1,4 @@
+import { CopyLink } from "../CopyLink";
 import { useState, type ReactNode } from "react";
 import type {
   CustomItemData,
@@ -2052,9 +2053,7 @@ function ShareAndStatus({ play }: { play: Dnd5eSimplifiedPlay }) {
           {play.shareToken ? (
             <div className="ts-actions">
               <input className="ts-wide" readOnly value={play.shareUrl(play.shareToken)} aria-label="Share link" onFocus={(event) => event.target.select()} />
-              <button type="button" onClick={() => play.shareToken && play.copyShareLink(play.shareToken)}>
-                {play.shareCopied ? "Copied" : "Copy"}
-              </button>
+              <CopyLink key={play.shareUrl(play.shareToken)} url={play.shareUrl(play.shareToken)} />
               <button type="button" onClick={play.revokeShareLink} disabled={play.shareBusy}>
                 Revoke
               </button>

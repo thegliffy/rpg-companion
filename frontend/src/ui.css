@@ -491,16 +491,14 @@ button.brand-home:hover {
   border-right: 0;
 }
 
-.view-nav button::after {
-  content: "";
-  background: transparent;
+.view-marker {
+  pointer-events: none;
   border-radius: 99px 99px 0 0;
   height: 0.18rem;
   position: absolute;
   bottom: 0;
   left: 0.85rem;
   right: 0.85rem;
-  transition: background 120ms ease;
 }
 
 .view-nav button:hover {
@@ -514,7 +512,7 @@ button.brand-home:hover {
   color: var(--text-heading);
 }
 
-.view-nav button.is-selected::after {
+.view-marker {
   background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 60%, var(--text-heading)));
 }
 
@@ -2438,5 +2436,91 @@ button.auth-switch:focus-visible {
 @media (max-width: 800px) {
   .gallery__detail {
     grid-template-columns: 1fr;
+  }
+}
+
+.turn-order {
+  padding-inline-start: 1.75rem;
+}
+
+.turn-order > li {
+  padding: 0.55rem 0.75rem;
+  border-radius: 0.55rem;
+  overflow-wrap: anywhere;
+}
+
+.turn-order > li[aria-current] {
+  background-color: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 3px 0 var(--accent);
+}
+
+.turn-order > li[aria-current]::marker {
+  color: var(--accent);
+}
+
+.health-meter {
+  height: 0.3rem;
+  border-radius: 1rem;
+  overflow: hidden;
+  margin: 0.45rem 0;
+  background: var(--border);
+}
+
+.health-meter > span {
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  border-radius: inherit;
+}
+
+.copy-link {
+  min-width: 6.5rem;
+}
+
+.copy-confirm {
+  display: inline-block;
+}
+
+@keyframes copy-confirm {
+  from { opacity: 0; transform: translateY(2px) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .health-meter > span {
+    transition: transform 320ms cubic-bezier(.2,.8,.25,1), background-color 180ms ease;
+  }
+
+  .simplified-sheet .ts-hp-meter > span {
+    transition: width 320ms cubic-bezier(.2,.8,.25,1), background-color 180ms ease;
+  }
+
+  .turn-order > li {
+    transition: background-color 180ms ease, box-shadow 180ms ease;
+  }
+
+  .copy-confirm {
+    animation: copy-confirm 210ms cubic-bezier(.2,.85,.32,1.25);
+  }
+
+  .btn, .copy-link, .click-card {
+    transition: border-color 160ms ease, background-color 160ms ease, box-shadow 180ms ease,
+      transform 220ms cubic-bezier(.2,.8,.25,1), scale 200ms cubic-bezier(.2,.85,.32,1.2);
+  }
+
+  .btn:active:not(:disabled), .copy-link:active:not(:disabled), .click-card:is(button, a, [role="button"]):active {
+    scale: 0.985;
+    transition-duration: 80ms;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn, .copy-link, .click-card, .view-nav button {
+    transition: none;
+  }
+
+  button.btn:hover:not(:disabled), button.copy-link:hover:not(:disabled),
+  .click-card:hover, .view-nav button:hover:not(:disabled) {
+    transform: none;
   }
 }

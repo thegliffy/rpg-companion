@@ -184,9 +184,7 @@ export interface Dnd5eSimplifiedPlay {
 
   shareToken: string | null;
   shareBusy: boolean;
-  shareCopied: boolean;
   createShareLink: () => void;
   revokeShareLink: () => void;
-  copyShareLink: (token: string) => void;
   shareUrl: (token: string) => string;
 }

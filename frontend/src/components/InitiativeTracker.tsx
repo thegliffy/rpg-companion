@@ -1,3 +1,5 @@
+import { motion, useReducedMotion } from "motion/react";
+import { CombatNumber, HealthMeter } from "./CombatStats";
 import { useEffect, useState, type FormEvent } from "react";
 import type { EncounterSnapshot, CampaignRole } from "shared";
 import * as encountersApi from "../api/encounters";
@@ -18,6 +20,7 @@ export function InitiativeTracker({
   role: CampaignRole | null;
   onOpenMonster?: (monsterId: string) => void;
 }) {
+  const reducedMotion = useReducedMotion();
   const { user } = useAuth();
   const { items: customItems } = useCustomContent();
   const [encounter, setEncounter] = useState<EncounterSnapshot | null>(null);
@@ -93,11 +96,14 @@ export function InitiativeTracker({
       ) : (
         <div>
           <p>
-            {encounter.name} &mdash; Round {encounter.round}
+            {encounter.name} &mdash; Round <CombatNumber value={encounter.round} />
           </p>
-          <ol>
+          <ol className="turn-order">
             {encounter.combatants.map((c, index) => (
-              <li
+              <motion.li
+                layout={reducedMotion ? false : "position"}
+                transition={{ layout: { type: "spring", stiffness: 440, damping: 39 } }}
+                aria-current={index === encounter.currentTurnIndex ? "step" : undefined}
                 key={c.id}
                 style={{
                   fontWeight: index === encounter.currentTurnIndex ? "bold" : "normal",
@@ -115,7 +121,7 @@ export function InitiativeTracker({
                 ) : (
                   c.initiative
                 )}
-                ) &mdash; HP {c.hpCurrent ?? "?"}/{c.hpMax ?? "?"}
+                ) &mdash; HP <CombatNumber value={c.hpCurrent} />/{c.hpMax ?? "?"}
                 {c.conditions.length > 0 && (
                   <em>
                     {" ["}
@@ -140,7 +146,8 @@ export function InitiativeTracker({
                     <button onClick={() => guard(() => encountersApi.removeCombatant(c.id))}>Remove</button>
                   </>
                 )}
-              </li>
+                <HealthMeter current={c.hpCurrent} max={c.hpMax} />
+              </motion.li>
             ))}
           </ol>
 
