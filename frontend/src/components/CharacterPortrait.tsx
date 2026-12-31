@@ -6,11 +6,13 @@ export function CharacterPortrait({
   characterId,
   canEdit,
   size = 128,
+  characterName,
   onSaved,
 }: {
   characterId: number;
   canEdit: boolean;
   size?: number;
+  characterName?: string;
   // The upload bumps the character's updatedAt server-side; callers holding an
   // optimistic-concurrency token (e.g. the sheet's autosave) need the fresh value or every
   // later save 409s as "changed elsewhere".
@@ -56,7 +58,20 @@ export function CharacterPortrait({
 
   return (
     <div>
-      <div style={boxStyle} onClick={() => canEdit && fileInput.current?.click()} title={canEdit ? "Click to upload a portrait" : undefined}>
+      <div
+        style={boxStyle}
+        role={canEdit ? "button" : undefined}
+        aria-label={canEdit ? "Upload character portrait" : undefined}
+        tabIndex={canEdit ? 0 : undefined}
+        onClick={() => canEdit && fileInput.current?.click()}
+        onKeyDown={(event) => {
+          if (canEdit && (event.key === "Enter" || event.key === " ")) {
+            event.preventDefault();
+            fileInput.current?.click();
+          }
+        }}
+        title={canEdit ? "Click to upload a portrait" : undefined}
+      >
         {hasImage ? (
           <img
             src={charactersApi.portraitUrl(characterId, version)}
@@ -64,6 +79,11 @@ export function CharacterPortrait({
             style={{ width: "100%", height: "100%", objectFit: "cover" }}
             onError={() => setHasImage(false)}
           />
+        ) : characterName?.trim() ? (
+          <span className="portrait-initials" aria-hidden="true">
+            {characterName.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join("")}
+            {canEdit && <small>+ Portrait</small>}
+          </span>
         ) : (
           <span style={{ fontSize: "0.8rem", color: "var(--text-dim)", textAlign: "center", padding: "0.5rem" }}>
             {canEdit ? "Click to upload portrait" : "No portrait"}

@@ -445,3 +445,37 @@
     display: none !important;
   }
 }
+
+@media screen {
+  .simplified-sheet .ts-meta-grid.is-collapsed { display: none; }
+  .simplified-sheet.traditional-sheet .ts-panel {
+    border-radius: .75rem;
+    border-color: var(--ts-rule);
+    padding: .8rem;
+  }
+  .simplified-sheet .ts-identity { margin: .6rem 0 0; border: none; font-size: .84rem; }
+  .simplified-sheet .ts-meta-grid { margin-top: .65rem; }
+  .simplified-sheet .ts-header-badges { flex-wrap: wrap; }
+  .simplified-sheet .ts-header-badges .ts-prof-badge {
+    display: grid;
+    place-content: center;
+    gap: .2rem;
+    border-radius: .5rem;
+    border-color: var(--ts-rule);
+    min-width: 3.6rem;
+    padding: .3rem;
+  }
+  .simplified-sheet .ts-actions label.ts-check:has(input[type="number"]) { display: inline-flex; margin: 0; align-items: center; }
+  .simplified-sheet .ts-header-title > div { min-width: 0; max-width: 100%; }
+  .simplified-sheet .ts-panel h2 { font-size: .82rem; padding-bottom: .4rem; margin-bottom: .5rem; }
+  .simplified-sheet .ts-stat-cell { border-radius: .45rem; border-color: var(--ts-rule); }
+  .simplified-sheet .ts-save-row, .simplified-sheet .ts-skill-row { min-height: 1.7rem; align-items: center; }
+  .simplified-sheet .ts-actions button { padding: .35rem .6rem; border-radius: .45rem; }
+  .simplified-sheet .ts-actions input[aria-label="Damage or healing"] { min-width: 5rem; }
+  .simplified-sheet .ts-hp-meter { border-radius: 1rem; height: .4rem; overflow: hidden; }
+}
+@media screen and (max-width: 720px) {
+  .simplified-sheet .ts-main > .ts-combat-column { display: contents; }
+  .simplified-sheet .ts-main .ts-combat { order: -1; }
+  .simplified-sheet.traditional-sheet .ts-main { grid-template-columns: minmax(0,1fr); }
+}

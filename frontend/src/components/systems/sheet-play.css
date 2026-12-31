@@ -903,3 +903,95 @@ button.skill-line__bonus:hover:not(:disabled) {
     padding: 0.35rem 0.6rem 0.5rem;
   }
 }
+
+.sheet-hero {
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: linear-gradient(110deg, color-mix(in srgb, var(--accent) 9%, transparent), transparent 55%), var(--surface-raised);
+  padding: .85rem 1rem .35rem;
+}
+.sheet-hero .plate {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0 0 .7rem;
+  gap: 1rem;
+  flex-direction: row;
+  align-items: center;
+}
+.sheet-hero .plate__identity { min-width: 0; flex: 1 1 10rem; }
+.sheet-hero .plate__name { min-width: 0; letter-spacing: -.025em; }
+.sheet-hero .plate__eyebrow { font-size: .7rem; color: var(--text-muted); }
+.sheet-hero .sheet-details { padding-top: 0; }
+.sheet-hero .sheet-details summary { align-items: center; }
+.sheet-hero .sheet-meta { padding-bottom: .7rem; }
+.sheet-hero .sheet-meta .sheet-layout-pick { margin: 0; }
+.sheet-management { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit,minmax(min(20rem,100%),1fr)); }
+.dnd-sheet .view-nav { overflow: hidden; }
+.dnd-sheet .view-nav button { flex: 1 1 0; white-space: normal; line-height: 1.15; }
+.dnd-sheet .view-nav button:hover:not(:disabled) { transform: none; }
+.dnd-sheet .view-nav button:focus-visible { outline: 2px solid var(--text-heading); outline-offset: -4px; }
+.combat-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem 1rem;
+}
+.combat-tools .tracker-strip {
+  padding: 0;
+  border: none;
+  background: transparent;
+  min-width: 0;
+}
+.combat-tools .tracker-pill { flex-wrap: wrap; letter-spacing: .045em; padding: .25rem .55rem; }
+.combat-tools .tracker-pill button { padding: .3rem .7rem; }
+.table-vitals { grid-template-columns: minmax(23rem, .85fr) minmax(0, 1.15fr); }
+.table-vitals .vital { align-content: center; gap: .35rem; min-height: 4.75rem; }
+.table-vitals .vital__label { font-size: .66rem; letter-spacing: .055em; overflow-wrap: anywhere; }
+.table-vitals .table-vitals__hp-actions label.table-vitals__temp-edit { display: inline-flex; align-items: center; margin: 0; }
+.table-vitals .hp-damage { --action: var(--danger); }
+.table-vitals .hp-heal { --action: var(--success); }
+.table-vitals :is(.hp-damage,.hp-heal):enabled {
+  border-color: var(--action);
+  background: color-mix(in srgb, var(--action) 15%, var(--surface));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hp-meter > span { transition: width 320ms cubic-bezier(.2,.8,.25,1), background-color 180ms ease; }
+  .sheet-hero .sheet-details[open] .sheet-meta { animation: reveal-fields 180ms ease-out; }
+  @keyframes reveal-fields { from { opacity: 0; transform: translateY(-3px); } }
+}
+@media (max-width: 1120px) {
+  .table-vitals { grid-template-columns: 1fr; }
+  .sheet-hero .plate__stats { flex-basis: 100%; justify-content: space-evenly; }
+}
+@media (max-width: 720px) {
+  .sheet-hero { padding: .65rem .7rem .15rem; }
+  .sheet-hero .plate { gap: .75rem; }
+  .sheet-hero .plate__identity { flex-basis: 0; }
+  .sheet-hero .plate__name { font-size: clamp(1.1rem, 5.6vw, 1.6rem); }
+  .sheet-hero .sheet-details__glance { display: none; }
+  .dnd-sheet .view-nav button { font-size: .83rem; padding: .4rem .15rem; min-height: 2.85rem; }
+  .table-vitals { padding: .65rem; }
+  .table-vitals .vital { min-height: 3.85rem; }
+  .table-vitals__stats { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .combat-tools .sub-nav button { padding: .45rem .65rem; }
+}
+@media (max-width: 360px) {
+  .dnd-sheet .view-nav { display: grid; grid-template-columns: 1fr 1fr; }
+  .table-vitals .vital__label { font-size: .58rem; }
+}
+
+.sheet-hero button.initiative-roll {
+  background: transparent;
+  color: var(--text-heading);
+  border: 0;
+  padding: 0;
+  text-decoration: underline dotted;
+  text-underline-offset: .2em;
+}
+@media (max-width: 420px) {
+  .table-vitals__hp-actions { display: grid; grid-template-columns: 1fr 1fr 1fr; }
+  .table-vitals__hp-actions .table-vitals__amount { width: 100%; }
+  .table-vitals__temp-edit { grid-column: span 2; justify-self: end; }
+  .table-vitals__hp-actions button { padding-inline: .4rem; }
+}

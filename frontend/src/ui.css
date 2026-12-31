@@ -2524,3 +2524,43 @@ button.auth-switch:focus-visible {
     transform: none;
   }
 }
+
+/* Character actions expand in the document flow, including the studio editor. */
+.sheet-page { grid-template-columns: minmax(0, 1fr); }
+.sheet-toolbar { margin: 0; }
+.sheet-tools { margin-inline-start: auto; }
+.sheet-tools > summary {
+  cursor: pointer;
+  font-weight: 650;
+  color: var(--text-heading);
+  padding: .55rem .8rem;
+  border: 1px solid var(--border);
+  border-radius: 2rem;
+}
+.sheet-tools[open] { flex-basis: 100%; }
+.sheet-tools[open] > summary { width: fit-content; color: var(--accent); }
+.sheet-tools__body {
+  margin-top: .5rem;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+.sheet-tools__body > div { flex: 1 1 22rem; min-width: 0; }
+@media (max-width: 580px) {
+  .sheet-toolbar { gap: .25rem; }
+  .sheet-toolbar :is(.btn, .sub-nav button, summary) { padding: .5rem .45rem; font-size: .8rem; }
+  .sheet-toolbar .sub-nav { gap: 0; padding: .15rem; }
+}
+
+.portrait-initials {
+  display: grid;
+  gap: .2rem;
+  text-align: center;
+  color: var(--text-heading);
+  font: 700 1.5rem var(--font-display);
+}
+.portrait-initials small {
+  color: var(--text-muted);
+  font: 600 .7rem "Source Sans 3", sans-serif;
+}

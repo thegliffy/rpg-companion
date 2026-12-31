@@ -124,7 +124,9 @@ export function CharacterSheetPage({
           </span>
         )}
         {!traditional && (
-          <span style={{ marginLeft: "auto", display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
+          <details className="sheet-tools no-print">
+            <summary>Tools</summary>
+            <div className="sheet-tools__body">
             <button
               type="button"
               className="btn"
@@ -143,7 +145,9 @@ export function CharacterSheetPage({
             >
               Duplicate
             </button>
-          </span>
+            {showPrivateNotes && <AiStudioPanel character={character} onBackstorySaved={setCharacter} />}
+            </div>
+          </details>
         )}
       </div>
       {transferError && (
@@ -151,7 +155,7 @@ export function CharacterSheetPage({
           {transferError}
         </p>
       )}
-      {showPrivateNotes && <AiStudioPanel character={character} onBackstorySaved={setCharacter} />}
+      {traditional && showPrivateNotes && <AiStudioPanel character={character} onBackstorySaved={setCharacter} />}
       {readOnly && viewMode !== "sheet" && (
         <p className="no-print banner-note">
           This character is retired or deceased — read-only memorial view. Reactivate below to resume editing.

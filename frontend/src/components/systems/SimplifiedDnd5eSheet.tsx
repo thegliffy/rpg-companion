@@ -286,8 +286,8 @@ export function SimplifiedDnd5eSheet({ play }: { play: Dnd5eSimplifiedPlay }) {
             </section>
           </div>
 
-          <div className="ts-col">
-            <section className="ts-panel" aria-label="Hit points and combat stats">
+          <div className="ts-col ts-combat-column">
+            <section className="ts-panel ts-combat" aria-label="Hit points and combat stats">
               <h2>Combat</h2>
               <div className="ts-combat-grid">
                 <div className="ts-stat-cell" title={acText ?? undefined}>
@@ -686,6 +686,7 @@ export function SimplifiedDnd5eSheet({ play }: { play: Dnd5eSimplifiedPlay }) {
 }
 
 function Header({ play, ac }: { play: Dnd5eSimplifiedPlay; ac: number }) {
+  const [showIdentity, setShowIdentity] = useState(false);
   const { sheet, character, readOnly, isOwner } = play;
   const classKnown =
     DND5E_CLASSES.some((entry) => entry.name.toLowerCase() === sheet.class.trim().toLowerCase()) ||
@@ -705,7 +706,7 @@ function Header({ play, ac }: { play: Dnd5eSimplifiedPlay; ac: number }) {
     <header className="ts-panel ts-header">
       <div className="ts-header-top">
       <div className="ts-portrait-col">
-      <CharacterPortrait characterId={character.id} canEdit={!readOnly} size={96} onSaved={play.onSaved} />
+      <CharacterPortrait characterName={play.name} characterId={character.id} canEdit={!readOnly} size={96} onSaved={play.onSaved} />
       <a className="btn ts-studio-link" href="#/studio">AI Studio</a>
       </div>
       <div className="ts-header-id">
@@ -720,7 +721,7 @@ function Header({ play, ac }: { play: Dnd5eSimplifiedPlay; ac: number }) {
               onChange={(event) => play.setName(event.target.value)}
             />
             <div className="ts-meta">
-              Proficiency {formatModifier(proficiencyBonus(totalCharacterLevel(sheet)))} · AC {ac} · {character.ownerUsername}
+              {sheet.race} · {multiclass ? formatClassBreakdown(play.classList) : [sheet.class, sheet.level].join(" ")} · AC {ac}
               {character.campaignName ? ` · ${character.campaignName}` : ""}
             </div>
           </div>
@@ -732,7 +733,12 @@ function Header({ play, ac }: { play: Dnd5eSimplifiedPlay; ac: number }) {
             <InspirationToggle variant="paper" value={sheet.inspiration} disabled={readOnly} onChange={play.setInspirationGranted} />
           </div>
         </div>
-        <div className="ts-meta-grid">
+      </div>
+      </div>
+      {!readOnly && <button type="button" className="ts-identity no-print" aria-expanded={showIdentity} onClick={() => setShowIdentity(!showIdentity)}>
+        {showIdentity ? "▾" : "▸"} Character details &amp; level
+      </button>}
+      <div className={`ts-meta-grid${showIdentity || readOnly ? "" : " is-collapsed"}`}>
           <div>
             <span className="ts-kicker">Class &amp; level</span>
             {multiclass ? (
@@ -856,8 +862,6 @@ function Header({ play, ac }: { play: Dnd5eSimplifiedPlay; ac: number }) {
             <span>{character.campaignName || "Personal"}</span>
           </div>
         </div>
-      </div>
-      </div>
     </header>
   );
 }

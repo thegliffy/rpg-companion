@@ -186,14 +186,14 @@ const numInput: React.CSSProperties = { width: "3.5rem", textAlign: "center" };
 // #ui: labels for the navs, keyed by tab id -- the ORDER of both navs comes from the sheet's
 // effective layout archetype (shared SHEET_LAYOUTS), the labels live here.
 const VIEW_TAB_LABELS: Record<"combat" | "equipment" | "feats" | "overview", string> = {
-  combat: "⚔️ Combat",
-  equipment: "🎒 Equipment",
-  feats: "🌟 Feats & Traits",
-  overview: "📜 Overview",
+  combat: "Combat",
+  equipment: "Equipment",
+  feats: "Feats & Traits",
+  overview: "Overview",
 };
 const COMBAT_SUB_LABELS: Record<"martial" | "magic", string> = {
-  martial: "⚔️ Martial",
-  magic: "✨ Magic",
+  martial: "Martial",
+  magic: "Magic",
 };
 
 // Pact of the Blade: a single fixed-id attacks[] row so "Create pact weapon" is idempotent and
@@ -1991,7 +1991,7 @@ export function Dnd5eSheet({
           margin: "0 auto",
           display: "flex",
           flexDirection: "column",
-          gap: "1rem",
+          gap: "0.75rem",
           // #ui: per-class accent (shared CLASS_UI) -- overrides the theme's --accent for
           // everything inside the sheet only. Null for unknown/homebrew classes: those keep the
           // theme accent, which is the point of having themes.
@@ -1999,60 +1999,10 @@ export function Dnd5eSheet({
         } as React.CSSProperties
       }
     >
-      {/* Status: always interactive even in read-only mode, so Reactivate can escape it */}
-      {view === "overview" && (<>
-      <div style={box}>
-        <h3>Status</h3>
-        {sheet.status === "active" ? (
-          <div style={{ display: "flex", gap: "0.5rem" }}>
-            <button type="button" onClick={() => setStatus("dead")} disabled={readOnly}>
-              Mark as Dead
-            </button>
-            <button type="button" onClick={() => setStatus("retired")} disabled={readOnly}>
-              Retire
-            </button>
-          </div>
-        ) : (
-          <div style={{ display: "flex", gap: "0.75rem", alignItems: "center" }}>
-            <span>
-              {sheet.status === "dead" ? "💀 Died" : "🏳️ Retired"}
-              {sheet.statusChangedAt ? ` — ${new Date(sheet.statusChangedAt).toLocaleDateString()}` : ""}
-            </span>
-            <button type="button" onClick={reactivate} disabled={statusBusy}>
-              Reactivate
-            </button>
-          </div>
-        )}
-      </div>
-
-      {!readOnly && (
-        <div style={box}>
-          <h3>Share</h3>
-          {shareToken ? (
-            <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
-              <input readOnly value={shareUrl(shareToken)} style={{ flex: "1 1 300px" }} onFocus={(e) => e.target.select()} />
-              <CopyLink key={shareUrl(shareToken)} url={shareUrl(shareToken)} />
-              <button type="button" onClick={revokeShareLink} disabled={shareBusy}>
-                Revoke
-              </button>
-            </div>
-          ) : (
-            <button type="button" onClick={createShareLink} disabled={shareBusy}>
-              {shareBusy ? "Creating…" : "Create a read-only share link"}
-            </button>
-          )}
-          <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", margin: "0.4rem 0 0" }}>
-            Anyone with this link can view (but never edit) this character without signing in.
-          </p>
-        </div>
-      )}
-      </>)}
-
       <fieldset disabled={readOnly} style={{ border: "none", margin: 0, padding: 0, display: "contents" }}>
-      {/* Header */}
-      <div style={{ ...cardRaised, display: "flex", flexDirection: "column", gap: "0.9rem" }}>
-        <div className="plate" style={{ boxShadow: "none", border: "none", padding: "0.2rem 0 0.6rem" }}>
-          <CharacterPortrait characterId={character.id} canEdit={!readOnly} onSaved={onSaved} />
+      <div className="sheet-hero">
+        <div className="plate">
+          <CharacterPortrait characterName={name} size={80} characterId={character.id} canEdit={!readOnly} onSaved={onSaved} />
           <div className="plate__identity">
             <p className="plate__eyebrow">
               {[sheet.race || "—", `Level ${sheet.level}`].filter(Boolean).join(" · ")}
@@ -2062,7 +2012,7 @@ export function Dnd5eSheet({
               onChange={(e) => setName(e.target.value)}
               disabled={isOwner}
               title={isOwner ? "Only a DM or admin can rename a character after creation" : undefined}
-              className="plate__name"
+              aria-label="Character name" className="plate__name"
               style={{ border: "none", background: "transparent", padding: "0.1rem 0", width: "100%" }}
             />
             <p className="plate__subtitle" data-testid="class-breakdown">
@@ -2083,12 +2033,11 @@ export function Dnd5eSheet({
               <span className="stat-cell__label">AC</span>
             </div>
             <div className="stat-cell">
-              <span
-                className="stat-cell__value"
-                style={{ cursor: "pointer", textDecoration: "underline dotted" }}
+              <button type="button" aria-label="Roll initiative"
+                className="stat-cell__value initiative-roll"
                 title={tagsFor({ kind: "initiative" }).join(", ") || "Click to roll"}
                 onClick={() => rollCheck("initiative", initiativeBonus(sheet), "Initiative", { kind: "initiative" })}
-              >{formatModifier(initiativeBonus(sheet))}</span>
+              >{formatModifier(initiativeBonus(sheet))}</button>
               <span className="stat-cell__label">Initiative</span>
               <RollTags tags={tagsFor({ kind: "initiative" })} />
               {rollResults["initiative"] && (
@@ -2120,14 +2069,28 @@ export function Dnd5eSheet({
         </div>
         <details className="sheet-details">
           <summary>
-            <span className="sheet-details__label">Character details</span>
+            <span className="sheet-details__label">Character details &amp; layout</span>
             <span className="sheet-details__glance">
-              {[classList.length > 1 ? formatClassBreakdown(classList) : sheet.class, classList.length > 1 ? "" : sheet.subclass, sheet.race, sheet.subrace, sheet.background, sheet.alignment]
+              {[sheet.subrace, sheet.background, sheet.alignment]
                 .filter(Boolean)
                 .join(" · ") || "Class, race, background"}
             </span>
           </summary>
         <div className="sheet-meta">
+        {!readOnly && (
+          <label className="sheet-layout-pick">
+            Layout
+            <select value={sheet.uiVariant} onChange={(e) => setUiVariant(e.target.value as Dnd5eSheetData["uiVariant"])} style={{ width: "10rem" }}>
+              <option value="auto">Auto — {SHEET_LAYOUTS[sheetUi.layout].label}</option>
+              {SHEET_LAYOUT_IDS.map((l) => (
+                <option key={l} value={l}>
+                  {SHEET_LAYOUTS[l].label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
         {classList.length > 1 ? (
           <div className="class-breakdown" data-testid="class-breakdown-editor">
             {classList.map((entry) => {
@@ -2342,7 +2305,8 @@ export function Dnd5eSheet({
         </div>
         </details>
       </div>
-      <nav className="view-nav">
+      </fieldset>
+      <nav className="view-nav" aria-label="Character sections">
         {sheetLayout.tabOrder.map((id) => (
           <button key={id} type="button" aria-current={view === id ? "page" : undefined} className={view === id ? "is-selected" : ""} onClick={() => setView(id)}>
             {VIEW_TAB_LABELS[id]}
@@ -2356,21 +2320,58 @@ export function Dnd5eSheet({
             )}
           </button>
         ))}
-        {!readOnly && (
-          <label className="sheet-layout-pick">
-            Layout
-            <select value={sheet.uiVariant} onChange={(e) => setUiVariant(e.target.value as Dnd5eSheetData["uiVariant"])} style={{ width: "10rem" }}>
-              <option value="auto">Auto — {SHEET_LAYOUTS[sheetUi.layout].label}</option>
-              {SHEET_LAYOUT_IDS.map((l) => (
-                <option key={l} value={l}>
-                  {SHEET_LAYOUTS[l].label}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
       </nav>
 
+      {/* Status: always interactive even in read-only mode, so Reactivate can escape it */}
+      {(view === "overview" || readOnly) && (<div className="sheet-management">
+      <div style={box}>
+        <h3>Status</h3>
+        {sheet.status === "active" ? (
+          <div style={{ display: "flex", gap: "0.5rem" }}>
+            <button type="button" onClick={() => setStatus("dead")} disabled={readOnly}>
+              Mark as Dead
+            </button>
+            <button type="button" onClick={() => setStatus("retired")} disabled={readOnly}>
+              Retire
+            </button>
+          </div>
+        ) : (
+          <div style={{ display: "flex", gap: "0.75rem", alignItems: "center" }}>
+            <span>
+              {sheet.status === "dead" ? "💀 Died" : "🏳️ Retired"}
+              {sheet.statusChangedAt ? ` — ${new Date(sheet.statusChangedAt).toLocaleDateString()}` : ""}
+            </span>
+            <button type="button" onClick={reactivate} disabled={statusBusy}>
+              Reactivate
+            </button>
+          </div>
+        )}
+      </div>
+
+      {!readOnly && (
+        <div style={box}>
+          <h3>Share</h3>
+          {shareToken ? (
+            <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
+              <input readOnly value={shareUrl(shareToken)} style={{ flex: "1 1 300px" }} onFocus={(e) => e.target.select()} />
+              <CopyLink key={shareUrl(shareToken)} url={shareUrl(shareToken)} />
+              <button type="button" onClick={revokeShareLink} disabled={shareBusy}>
+                Revoke
+              </button>
+            </div>
+          ) : (
+            <button type="button" onClick={createShareLink} disabled={shareBusy}>
+              {shareBusy ? "Creating…" : "Create a read-only share link"}
+            </button>
+          )}
+          <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", margin: "0.4rem 0 0" }}>
+            Anyone with this link can view (but never edit) this character without signing in.
+          </p>
+        </div>
+      )}
+      </div>)}
+
+      <fieldset disabled={readOnly} style={{ border: "none", margin: 0, padding: 0, display: "contents" }}>
       {levelUpBefore && !levelUpOpen && (
         <div className="level-up-resume">
           <div>
@@ -2791,9 +2792,9 @@ export function Dnd5eSheet({
           </div>
             {/* Everything the classic layout carries, unchanged, below the Roll20 chrome. */}
             <div style={{ display: "grid", gap: "0.75rem" }}>
-      <nav className="sub-nav">
+      <nav className="sub-nav" aria-label="Combat type">
         {sheetLayout.combatSubOrder.map((id) => (
-          <button key={id} type="button" className={combatSub === id ? "is-selected" : ""} onClick={() => setCombatSub(id)}>
+          <button key={id} type="button" aria-pressed={combatSub === id} className={combatSub === id ? "is-selected" : ""} onClick={() => setCombatSub(id)}>
             {COMBAT_SUB_LABELS[id]}
           </button>
         ))}
@@ -2902,10 +2903,10 @@ export function Dnd5eSheet({
               </span>
             </span>
           ))}
-          <span className={`tracker-pill${sheet.concentratingOn ? " tracker-pill--active" : ""}`}>
+          {(sheet.spellSlots.length > 0 || sheet.concentratingOn) && <span className={`tracker-pill${sheet.concentratingOn ? " tracker-pill--active" : ""}`}>
             Concentration
             <span className="tracker-pill__value">{concentrationTrackerValue(sheet)}</span>
-          </span>
+          </span>}
           {martialPools.map((pool, poolIndex) => {
             const available = martialResourceAvailable(sheet, pool);
             const unlimited = available === -1;
@@ -2926,9 +2927,10 @@ export function Dnd5eSheet({
       </div>
       </>)}
       {sheet.uiVariant !== "roll20" && view === "combat" && (<>
-      <nav className="sub-nav">
+      <div className="combat-tools">
+      <nav className="sub-nav" aria-label="Combat type">
         {sheetLayout.combatSubOrder.map((id) => (
-          <button key={id} type="button" className={combatSub === id ? "is-selected" : ""} onClick={() => setCombatSub(id)}>
+          <button key={id} type="button" aria-pressed={combatSub === id} className={combatSub === id ? "is-selected" : ""} onClick={() => setCombatSub(id)}>
             {COMBAT_SUB_LABELS[id]}
           </button>
         ))}
@@ -2944,10 +2946,10 @@ export function Dnd5eSheet({
               </span>
             </span>
           ))}
-          <span className={`tracker-pill${sheet.concentratingOn ? " tracker-pill--active" : ""}`}>
+          {(sheet.spellSlots.length > 0 || sheet.concentratingOn) && <span className={`tracker-pill${sheet.concentratingOn ? " tracker-pill--active" : ""}`}>
             Concentration
             <span className="tracker-pill__value">{concentrationTrackerValue(sheet)}</span>
-          </span>
+          </span>}
           {martialPools.map((pool, poolIndex) => {
             const available = martialResourceAvailable(sheet, pool);
             const unlimited = available === -1;
@@ -2965,6 +2967,7 @@ export function Dnd5eSheet({
           })}
         </div>
       )}
+      </div>
       </>)}
 
       {(showClassicCombat || showAttacks || showSpells) && (
@@ -3019,10 +3022,10 @@ export function Dnd5eSheet({
                       if (e.key === "Enter") takeDamage();
                     }}
                   />
-                  <button type="button" onClick={takeDamage} disabled={hpAmount === "" || Number(hpAmount) <= 0}>
+                  <button type="button" className="hp-damage" onClick={takeDamage} disabled={hpAmount === "" || Number(hpAmount) <= 0}>
                     Damage
                   </button>
-                  <button type="button" onClick={heal} disabled={hpAmount === "" || Number(hpAmount) <= 0}>
+                  <button type="button" className="hp-heal" onClick={heal} disabled={hpAmount === "" || Number(hpAmount) <= 0}>
                     Heal
                   </button>
                   <label className="table-vitals__crit" title="A critical hit at 0 HP costs two death save failures">
@@ -3578,10 +3581,10 @@ export function Dnd5eSheet({
                   style={{ width: "5rem" }}
                   autoFocus
                 />
-                <button type="button" onClick={takeDamage} disabled={hpAmount === "" || Number(hpAmount) <= 0}>
+                <button type="button" className="hp-damage" onClick={takeDamage} disabled={hpAmount === "" || Number(hpAmount) <= 0}>
                   Damage
                 </button>
-                <button type="button" onClick={heal} disabled={hpAmount === "" || Number(hpAmount) <= 0}>
+                <button type="button" className="hp-heal" onClick={heal} disabled={hpAmount === "" || Number(hpAmount) <= 0}>
                   Heal
                 </button>
                 <label title="A critical hit against a character at 0 HP costs two death save failures instead of one">
